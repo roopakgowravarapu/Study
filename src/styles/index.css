@@ -1160,3 +1160,59 @@ button {
   align-items: flex-end;
   gap: 10px;
 }
+
+/* ============================================================================
+   FULL-PAGE WHATSAPP-STYLE FRIEND CHAT
+   ============================================================================ */
+.friend-chat-layout {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  height: calc(100vh - var(--header-height) - 64px);
+  min-height: 480px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.friend-chat-list {
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background-color: var(--bg-surface);
+}
+
+.friend-chat-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  color: var(--text-primary);
+  transition: background-color 0.12s ease;
+}
+
+.friend-chat-item:hover {
+  background-color: var(--bg-subtle);
+}
+
+.friend-chat-item.active {
+  background-color: var(--accent-subtle);
+}
+
+@media (max-width: 768px) {
+  .friend-chat-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .friend-chat-list {
+    max-height: 220px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}

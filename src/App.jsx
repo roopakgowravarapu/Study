@@ -20,6 +20,7 @@ import SearchPage from './pages/SearchPage';
 import RecentResourcesPage from './pages/RecentResourcesPage';
 import ProfilePage from './pages/ProfilePage';
 import HostPanelPage from './pages/HostPanelPage';
+import FriendChatPage from './pages/FriendChatPage';
 
 export default function App() {
   return (
@@ -51,6 +52,8 @@ export default function App() {
               />
               <Route path="/join/:spaceCode" element={<JoinSpaceInvitePage />} />
               <Route path="/friends" element={<FriendsPage />} />
+              <Route path="/chat" element={<FriendChatPage />} />
+              <Route path="/chat/:friendId" element={<FriendChatPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/search" element={<SearchPage />} />
               <Route path="/recent" element={<RecentResourcesPage />} />

@@ -16,6 +16,7 @@ import {
   Compass,
   LogIn,
   Shield,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase/client';
@@ -236,6 +237,12 @@ export default function AppLayout() {
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
           >
             <UserPlus size={17} /> Friends
+          </NavLink>
+          <NavLink
+            to="/chat"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <MessageSquare size={17} /> Friend Chat
           </NavLink>
           <NavLink
             to="/notifications"

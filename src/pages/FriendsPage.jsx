@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, UserPlus, Check, X, UserMinus, Users, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
-import DirectChatModal from '../components/DirectChatModal';
 import {
   searchUsersByUsername,
   getFriendsAndRequests,
@@ -17,6 +17,7 @@ import {
 export default function FriendsPage() {
   const { user, profile } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   const [friends, setFriends] = useState([]);
   const [incoming, setIncoming] = useState([]);
@@ -25,7 +26,6 @@ export default function FriendsPage() {
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [chatTarget, setChatTarget] = useState(null);
 
   const loadFriends = useCallback(async () => {
     if (!user) return;
@@ -207,7 +207,7 @@ export default function FriendsPage() {
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setChatTarget(u)}
+                      onClick={() => navigate(`/chat/${u.id}`)}
                     >
                       <MessageSquare size={14} /> Message
                     </button>
@@ -325,9 +325,9 @@ export default function FriendsPage() {
                     type="button"
                     className="btn btn-primary btn-sm"
                     style={{ flex: 1 }}
-                    onClick={() => setChatTarget(friend)}
+                    onClick={() => navigate(`/chat/${friend.id}`)}
                   >
-                    <MessageSquare size={14} /> Chat
+                    <MessageSquare size={14} /> Open Chat
                   </button>
                   <button
                     type="button"
@@ -383,15 +383,6 @@ export default function FriendsPage() {
           </div>
         )}
       </div>
-
-      <DirectChatModal
-        isOpen={Boolean(chatTarget)}
-        onClose={() => setChatTarget(null)}
-        targetUser={chatTarget}
-        isFriend={Boolean(chatTarget && friendIds.has(chatTarget.id))}
-        hasSentRequest={Boolean(chatTarget && outgoingMap.has(chatTarget.id))}
-        onSendFriendRequest={handleSendRequest}
-      />
     </div>
   );
 }
