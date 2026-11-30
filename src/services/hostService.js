@@ -50,3 +50,20 @@ export async function hostDeleteSpace(spaceId) {
   });
   if (error) throw error;
 }
+
+export async function hostSetUserVerified(userId, verified) {
+  const { error } = await supabase.rpc('host_set_user_verified', {
+    p_user_id: userId,
+    p_verified: verified,
+  });
+  if (error) throw error;
+}
+
+export async function hostSetSpaceMemberVerified(spaceId, userId, verified) {
+  const { error } = await supabase.rpc('host_set_space_member_verified', {
+    p_space_id: spaceId,
+    p_user_id: userId,
+    p_verified: verified,
+  });
+  if (error) throw error;
+}

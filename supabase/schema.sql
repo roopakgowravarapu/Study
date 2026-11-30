@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   avatar_url text,
   bio text DEFAULT '',
   theme text NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+  is_verified boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS public.space_members (
   space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   role text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+  is_verified boolean NOT NULL DEFAULT false,
   joined_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (space_id, user_id)
 );
@@ -981,7 +983,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(row_to_json(u) ORDER BY u.created_at DESC), '[]'::jsonb)
   INTO v_users
   FROM (
-    SELECT p.id, p.username, p.nickname, p.avatar_url, p.created_at, au.email
+    SELECT p.id, p.username, p.nickname, p.avatar_url, p.is_verified, p.created_at, au.email
     FROM public.profiles p
     JOIN auth.users au ON au.id = p.id
   ) u;
@@ -1000,6 +1002,8 @@ BEGIN
         SELECT coalesce(jsonb_agg(jsonb_build_object(
           'user_id', sm.user_id,
           'role', sm.role,
+          'is_verified', sm.is_verified,
+          'global_verified', mp.is_verified,
           'username', mp.username,
           'nickname', mp.nickname
         )), '[]'::jsonb)
@@ -1183,3 +1187,42 @@ BEGIN
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
+
+-- Host: toggle global verified badge on a user
+CREATE OR REPLACE FUNCTION public.host_set_user_verified(p_user_id uuid, p_verified boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  UPDATE public.profiles
+  SET is_verified = p_verified, updated_at = now()
+  WHERE id = p_user_id;
+END;
+$$;
+
+-- Host: toggle Space-only verified badge on a member
+CREATE OR REPLACE FUNCTION public.host_set_space_member_verified(p_space_id uuid, p_user_id uuid, p_verified boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  UPDATE public.space_members
+  SET is_verified = p_verified
+  WHERE space_id = p_space_id AND user_id = p_user_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.host_set_user_verified(uuid, boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_set_space_member_verified(uuid, uuid, boolean) TO authenticated;

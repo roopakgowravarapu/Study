@@ -23,6 +23,7 @@ import Modal from '../components/Modal';
 import BannerPicker from '../components/BannerPicker';
 import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
 import SpaceChat from '../components/SpaceChat';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { getBannerUrl } from '../utils/banners';
 import {
   getSpaceDetails,
@@ -394,12 +395,19 @@ export default function SpacePage() {
                         style={{
                           fontWeight: 600,
                           fontSize: 15,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {displayName}{' '}
+                        <span>{displayName}</span>
+                        <VerifiedBadge
+                          globalVerified={prof.is_verified}
+                          spaceVerified={m.is_verified}
+                        />
                         {isMe && (
                           <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(You)</span>
                         )}

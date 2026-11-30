@@ -84,9 +84,10 @@ export async function getSpaceMembers(spaceId) {
       `
       id,
       role,
+      is_verified,
       joined_at,
       user_id,
-      profile:profiles!space_members_user_id_fkey(id, username, nickname, avatar_url, bio)
+      profile:profiles!space_members_user_id_fkey(id, username, nickname, avatar_url, bio, is_verified)
     `
     )
     .eq('space_id', spaceId)
@@ -433,7 +434,7 @@ export async function getSpaceMessages(spaceId) {
     .select(
       `
       *,
-      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url)
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .eq('space_id', spaceId)

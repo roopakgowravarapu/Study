@@ -10,11 +10,13 @@ import {
   Unlock,
   Search,
   ExternalLink,
+  BadgeCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
+import VerifiedBadge from '../components/VerifiedBadge';
 import {
   isHostUser,
   getHostDashboardData,
@@ -23,6 +25,8 @@ import {
   hostBlockUserFromSpace,
   hostUnblockUserFromSpace,
   hostDeleteSpace,
+  hostSetUserVerified,
+  hostSetSpaceMemberVerified,
 } from '../services/hostService';
 import { formatDate } from '../utils/formatters';
 
@@ -144,6 +148,36 @@ export default function HostPanelPage() {
     }
   };
 
+  const handleToggleGlobalVerify = async (u) => {
+    try {
+      const next = !u.is_verified;
+      await hostSetUserVerified(u.id, next);
+      toast(
+        next ? `${u.nickname} is now Verified globally.` : `Removed global verification from ${u.nickname}.`,
+        'success'
+      );
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to update verification.', 'error');
+    }
+  };
+
+  const handleToggleSpaceVerify = async (space, member) => {
+    try {
+      const next = !member.is_verified;
+      await hostSetSpaceMemberVerified(space.id, member.user_id, next);
+      toast(
+        next
+          ? `${member.nickname} is now Verified in ${space.name}.`
+          : `Removed Space verification from ${member.nickname}.`,
+        'success'
+      );
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to update Space verification.', 'error');
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const filteredUsers = (data.users || []).filter(
     (u) =>
@@ -253,8 +287,9 @@ export default function HostPanelPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <Avatar src={u.avatar_url} name={u.nickname} size={32} />
                         <div>
-                          <div style={{ fontWeight: 600 }}>
-                            {u.nickname}{' '}
+                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <span>{u.nickname}</span>
+                            <VerifiedBadge globalVerified={u.is_verified} />
                             {isSelf && <span className="badge badge-accent">Host</span>}
                           </div>
                         </div>
@@ -265,6 +300,13 @@ export default function HostPanelPage() {
                     <td style={{ color: 'var(--text-secondary)' }}>{formatDate(u.created_at)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.is_verified ? 'btn-primary' : 'btn-secondary'}`}
+                          onClick={() => handleToggleGlobalVerify(u)}
+                        >
+                          <BadgeCheck size={13} /> {u.is_verified ? 'Verified' : 'Verify Global'}
+                        </button>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -346,23 +388,36 @@ export default function HostPanelPage() {
                       borderRadius: 'var(--radius-md)',
                     }}
                   >
-                    <div>
-                      <strong>{m.nickname}</strong>{' '}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <strong>{m.nickname}</strong>
+                      <VerifiedBadge
+                        globalVerified={m.global_verified}
+                        spaceVerified={m.is_verified}
+                      />
                       <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>
                         @{m.username}
-                      </span>{' '}
+                      </span>
                       {m.role === 'owner' && <span className="badge badge-accent">Owner</span>}
                     </div>
 
-                    {m.user_id !== user.id && (
+                    <div style={{ display: 'flex', gap: 6 }}>
                       <button
                         type="button"
-                        className="btn btn-danger-outline btn-sm"
-                        onClick={() => handleBlockFromSpace(sp, m)}
+                        className={`btn btn-sm ${m.is_verified ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => handleToggleSpaceVerify(sp, m)}
                       >
-                        <Ban size={13} /> Block from Space
+                        <BadgeCheck size={13} /> {m.is_verified ? 'Space Verified' : 'Verify in Space'}
                       </button>
-                    )}
+                      {m.user_id !== user.id && (
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline btn-sm"
+                          onClick={() => handleBlockFromSpace(sp, m)}
+                        >
+                          <Ban size={13} /> Block from Space
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

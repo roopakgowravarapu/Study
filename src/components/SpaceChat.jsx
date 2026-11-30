@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from './Avatar';
+import VerifiedBadge from './VerifiedBadge';
 import {
   getSpaceMessages,
   sendSpaceMessage,
@@ -16,6 +17,7 @@ export default function SpaceChat({ spaceId, isSpaceOwner }) {
   const { toast } = useToast();
 
   const [messages, setMessages] = useState([]);
+  const [spaceVerifiedIds, setSpaceVerifiedIds] = useState(new Set());
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -27,8 +29,16 @@ export default function SpaceChat({ spaceId, isSpaceOwner }) {
 
   const loadMessages = useCallback(async () => {
     try {
-      const data = await getSpaceMessages(spaceId);
+      const [data, membersRes] = await Promise.all([
+        getSpaceMessages(spaceId),
+        supabase
+          .from('space_members')
+          .select('user_id, is_verified')
+          .eq('space_id', spaceId)
+          .eq('is_verified', true),
+      ]);
       setMessages(data);
+      setSpaceVerifiedIds(new Set((membersRes.data || []).map((m) => m.user_id)));
     } catch (err) {
       toast(err.message || 'Failed to load chat.', 'error');
     } finally {
@@ -134,6 +144,11 @@ export default function SpaceChat({ spaceId, isSpaceOwner }) {
                     <span className="chat-sender-name">
                       {isMine ? `${senderName} (You)` : senderName}
                     </span>
+                    <VerifiedBadge
+                      globalVerified={msg.sender?.is_verified}
+                      spaceVerified={spaceVerifiedIds.has(msg.sender_id)}
+                      size={13}
+                    />
                     <span className="chat-sender-id">@{senderId}</span>
                   </div>
                   <p className="chat-text">{msg.content}</p>
