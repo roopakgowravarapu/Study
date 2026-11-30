@@ -46,22 +46,50 @@ export function AuthProvider({ children }) {
 
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+    supabase.auth.getSession().then(async ({ data: { session: initialSession } }) => {
       if (!mounted) return;
-      setSession(initialSession);
-      setUser(initialSession?.user ?? null);
 
-      if (initialSession?.user) {
-        const cachedProf = getLocalCached(`profile:${initialSession.user.id}`);
+      let activeSession = initialSession;
+      if (
+        activeSession?.expires_at &&
+        activeSession.expires_at * 1000 < Date.now() + 60000
+      ) {
+        const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!mounted) return;
+        if (refreshErr || !refreshed?.session) {
+          await supabase.auth.signOut();
+          setSession(null);
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+          return;
+        }
+        activeSession = refreshed.session;
+      }
+
+      setSession(activeSession);
+      setUser(activeSession?.user ?? null);
+
+      if (activeSession?.user) {
+        const cachedProf = getLocalCached(`profile:${activeSession.user.id}`);
         if (cachedProf) {
           setProfile(cachedProf);
           applyTheme(cachedProf.theme);
         }
         // Refresh profile in background so UI renders immediately
-        fetchProfile(initialSession.user.id);
+        fetchProfile(activeSession.user.id);
       }
       setLoading(false);
     });
+
+    const handleVisibility = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const { data: { session: cur } } = await supabase.auth.getSession();
+      if (cur?.expires_at && cur.expires_at * 1000 < Date.now() + 60000) {
+        await supabase.auth.refreshSession();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     const {
       data: { subscription },
@@ -85,6 +113,7 @@ export function AuthProvider({ children }) {
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [fetchProfile, applyTheme]);
 

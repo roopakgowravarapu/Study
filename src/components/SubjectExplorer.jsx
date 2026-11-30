@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
 import Modal from './Modal';
 import VerifiedBadge from './VerifiedBadge';
 import { EditSubjectModal, ShareSubjectModal } from './WorkspaceModals';
@@ -109,16 +110,34 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
     }
 
     setError('');
-    try {
-      const [subj, flds, ress] = await Promise.all([
+    const fetchAll = () =>
+      Promise.all([
         getSubjectById(subjectId),
         getFoldersBySubject(subjectId),
         getResourcesBySubject(subjectId),
       ]);
+
+    try {
+      const [subj, flds, ress] = await fetchAll();
       setSubject(subj);
       setFolders(flds);
       setResources(ress);
     } catch (err) {
+      if (err?.message?.toLowerCase().includes('jwt expired') && supabase) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed?.session) {
+          try {
+            const [subj, flds, ress] = await fetchAll();
+            setSubject(subj);
+            setFolders(flds);
+            setResources(ress);
+            return;
+          } catch (retryErr) {
+            if (!cachedSubj) setError(retryErr.message || 'Could not load subject.');
+            return;
+          }
+        }
+      }
       if (!cachedSubj) {
         setError(err.message || 'You do not have access to this subject or it does not exist.');
       }
