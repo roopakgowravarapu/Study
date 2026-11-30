@@ -1,0 +1,290 @@
+import { useEffect, useState, useRef } from 'react';
+import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import {
+  BookOpen,
+  Search,
+  Plus,
+  Users,
+  Bell,
+  Clock,
+  LayoutGrid,
+  UserPlus,
+  Settings,
+  Menu,
+  X,
+  FolderPlus,
+  Compass,
+  LogIn,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../supabase/client';
+import Avatar from '../components/Avatar';
+import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
+
+export default function AppLayout() {
+  const { user, profile } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState(null); // 'subject' | 'space' | 'join' | null
+  const [refreshKey, setRefreshKey] = useState(0);
+  const createMenuRef = useRef(null);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
+        setCreateMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    if (!user || !supabase) return;
+
+    const loadUnread = async () => {
+      const { count } = await supabase
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false);
+      setUnreadCount(count || 0);
+    };
+
+    loadUnread();
+
+    const channel = supabase
+      .channel(`notifications:${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        () => loadUnread()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      navigate(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+    } else {
+      navigate('/search');
+    }
+  };
+
+  const triggerWorkspaceRefresh = () => {
+    setRefreshKey((k) => k + 1);
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="top-header">
+        <div className="header-left">
+          <button
+            type="button"
+            className="btn-icon mobile-menu-btn"
+            onClick={() => setSidebarOpen((o) => !o)}
+            aria-label="Toggle navigation"
+          >
+            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+
+          <Link to="/dashboard" className="brand-link">
+            <span className="brand-mark">
+              <BookOpen size={17} />
+            </span>
+            <span>StudySpace</span>
+          </Link>
+        </div>
+
+        <form className="header-search" onSubmit={handleSearchSubmit}>
+          <Search size={16} className="header-search-icon" />
+          <input
+            type="search"
+            className="header-search-input"
+            placeholder="Search subjects, Spaces, folders, files, or friends..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </form>
+
+        <div className="header-right">
+          <div className="dropdown-container" ref={createMenuRef}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setCreateMenuOpen((o) => !o)}
+            >
+              <Plus size={16} />
+              <span>Create</span>
+            </button>
+
+            {createMenuOpen && (
+              <div className="dropdown-menu">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setActiveModal('subject');
+                  }}
+                >
+                  <FolderPlus size={15} /> Create Subject
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setActiveModal('space');
+                  }}
+                >
+                  <Compass size={15} /> Create Space
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    setCreateMenuOpen(false);
+                    setActiveModal('join');
+                  }}
+                >
+                  <LogIn size={15} /> Join Space
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setActiveModal('join')}
+          >
+            <LogIn size={15} />
+            <span className="hide-xs">Join Space</span>
+          </button>
+
+          <Link
+            to="/notifications"
+            className="btn-icon"
+            style={{ position: 'relative' }}
+            aria-label="Notifications"
+          >
+            <Bell size={19} />
+            {unreadCount > 0 && (
+              <span className="notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
+            )}
+          </Link>
+
+          <Link to="/profile" title={profile?.nickname || 'Profile'}>
+            <Avatar src={profile?.avatar_url} name={profile?.nickname || profile?.username} size={34} />
+          </Link>
+        </div>
+      </header>
+
+      <div className="app-body">
+        <div
+          className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`}
+          onClick={() => setSidebarOpen(false)}
+        />
+        <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <LayoutGrid size={17} /> My Workspace
+          </NavLink>
+          <NavLink
+            to="/recent"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <Clock size={17} /> Recent Resources
+          </NavLink>
+          <NavLink
+            to="/search"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <Search size={17} /> Search
+          </NavLink>
+
+          <div className="sidebar-section-label">Community</div>
+          <NavLink
+            to="/friends"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <UserPlus size={17} /> Friends
+          </NavLink>
+          <NavLink
+            to="/notifications"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <Bell size={17} /> Notifications
+            {unreadCount > 0 && (
+              <span className="badge badge-accent" style={{ marginLeft: 'auto' }}>
+                {unreadCount}
+              </span>
+            )}
+          </NavLink>
+
+          <div className="sidebar-section-label">Account</div>
+          <NavLink
+            to="/profile"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+          >
+            <Settings size={17} /> Profile & Settings
+          </NavLink>
+
+          <div style={{ marginTop: 'auto', padding: '12px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Users size={13} />
+              <span>@{profile?.username || 'student'}</span>
+            </div>
+          </div>
+        </aside>
+
+        <main className="main-content">
+          <Outlet context={{ refreshKey, triggerWorkspaceRefresh, openModal: setActiveModal }} />
+        </main>
+      </div>
+
+      <CreateSubjectModal
+        isOpen={activeModal === 'subject'}
+        onClose={() => setActiveModal(null)}
+        onCreated={(subject) => {
+          triggerWorkspaceRefresh();
+          navigate(`/subject/${subject.id}`);
+        }}
+      />
+
+      <CreateSpaceModal
+        isOpen={activeModal === 'space'}
+        onClose={() => setActiveModal(null)}
+        onCreated={() => {
+          triggerWorkspaceRefresh();
+        }}
+      />
+
+      <JoinSpaceModal
+        isOpen={activeModal === 'join'}
+        onClose={() => setActiveModal(null)}
+        onJoined={(space) => {
+          triggerWorkspaceRefresh();
+          navigate(`/space/${space.id}`);
+        }}
+      />
+    </div>
+  );
+}

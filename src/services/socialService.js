@@ -1,0 +1,191 @@
+import { supabase } from '../supabase/client';
+
+export async function searchUsersByUsername(query, currentUserId) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, username, nickname, avatar_url, created_at')
+    .or(`username.ilike.%${q}%,nickname.ilike.%${q}%`)
+    .neq('id', currentUserId)
+    .limit(20);
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getFriendsAndRequests(userId) {
+  const [{ data: friendships, error: fErr }, { data: requests, error: rErr }] = await Promise.all([
+    supabase
+      .from('friendships')
+      .select(
+        `
+        id,
+        created_at,
+        user_one:profiles!friendships_user_one_id_fkey(id, username, nickname, avatar_url),
+        user_two:profiles!friendships_user_two_id_fkey(id, username, nickname, avatar_url)
+      `
+      )
+      .or(`user_one_id.eq.${userId},user_two_id.eq.${userId}`),
+    supabase
+      .from('friend_requests')
+      .select(
+        `
+        id,
+        sender_id,
+        receiver_id,
+        status,
+        created_at,
+        sender:profiles!friend_requests_sender_id_fkey(id, username, nickname, avatar_url),
+        receiver:profiles!friend_requests_receiver_id_fkey(id, username, nickname, avatar_url)
+      `
+      )
+      .eq('status', 'pending')
+      .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`),
+  ]);
+
+  if (fErr) throw fErr;
+  if (rErr) throw rErr;
+
+  const friends = (friendships || []).map((f) => {
+    const friendProfile = f.user_one.id === userId ? f.user_two : f.user_one;
+    return { friendship_id: f.id, created_at: f.created_at, ...friendProfile };
+  });
+
+  const incoming = (requests || []).filter((r) => r.receiver_id === userId);
+  const outgoing = (requests || []).filter((r) => r.sender_id === userId);
+
+  return { friends, incoming, outgoing };
+}
+
+export async function sendFriendRequest({ senderId, receiverId, senderNickname }) {
+  const { data, error } = await supabase
+    .from('friend_requests')
+    .insert({
+      sender_id: senderId,
+      receiver_id: receiverId,
+      status: 'pending',
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === '23505') throw new Error('A friend request already exists.');
+    throw error;
+  }
+
+  await supabase.from('notifications').insert({
+    user_id: receiverId,
+    actor_id: senderId,
+    type: 'friend_request',
+    title: 'New Friend Request',
+    message: `${senderNickname || 'A student'} sent you a friend request.`,
+    link: '/friends',
+  });
+
+  return data;
+}
+
+export async function acceptFriendRequest(requestId) {
+  const { error } = await supabase.rpc('accept_friend_request', {
+    p_request_id: requestId,
+  });
+  if (error) throw error;
+}
+
+export async function rejectOrCancelFriendRequest(requestId) {
+  const { error } = await supabase.from('friend_requests').delete().eq('id', requestId);
+  if (error) throw error;
+}
+
+export async function removeFriend(friendId) {
+  const { error } = await supabase.rpc('remove_friendship', {
+    p_friend_id: friendId,
+  });
+  if (error) throw error;
+}
+
+// ============================================================================
+// NOTIFICATIONS
+// ============================================================================
+
+export async function getNotifications(userId) {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select(
+      `
+      *,
+      actor:profiles!notifications_actor_id_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function markNotificationRead(notificationId) {
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId);
+  if (error) throw error;
+}
+
+export async function markAllNotificationsRead(userId) {
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('user_id', userId)
+    .eq('is_read', false);
+  if (error) throw error;
+}
+
+// ============================================================================
+// GLOBAL SEARCH
+// ============================================================================
+
+export async function globalSearch(query, userId) {
+  const q = query.trim();
+  if (!q) {
+    return { subjects: [], spaces: [], folders: [], resources: [], members: [] };
+  }
+
+  const [subjectsRes, spacesRes, foldersRes, resourcesRes, membersRes] = await Promise.all([
+    supabase
+      .from('subjects')
+      .select('*, owner:profiles!subjects_owner_id_fkey(id, username, nickname)')
+      .ilike('name', `%${q}%`)
+      .limit(15),
+    supabase.from('spaces').select('*').ilike('name', `%${q}%`).limit(15),
+    supabase
+      .from('folders')
+      .select('*, subject:subjects(id, name, owner_id)')
+      .ilike('name', `%${q}%`)
+      .limit(15),
+    supabase
+      .from('resources')
+      .select(
+        '*, owner:profiles!resources_owner_id_fkey(id, username, nickname), subject:subjects(id, name, owner_id)'
+      )
+      .ilike('file_name', `%${q}%`)
+      .limit(20),
+    supabase
+      .from('profiles')
+      .select('id, username, nickname, avatar_url')
+      .or(`username.ilike.%${q}%,nickname.ilike.%${q}%`)
+      .neq('id', userId)
+      .limit(15),
+  ]);
+
+  return {
+    subjects: subjectsRes.data || [],
+    spaces: spacesRes.data || [],
+    folders: foldersRes.data || [],
+    resources: resourcesRes.data || [],
+    members: membersRes.data || [],
+  };
+}

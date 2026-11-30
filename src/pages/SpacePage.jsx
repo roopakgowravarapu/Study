@@ -1,0 +1,514 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import {
+  Copy,
+  Check,
+  Search,
+  Settings,
+  UserMinus,
+  LogOut,
+  Users,
+  BookOpen,
+  ChevronRight,
+  Share2,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import Avatar from '../components/Avatar';
+import Modal from '../components/Modal';
+import BannerPicker from '../components/BannerPicker';
+import { getBannerUrl } from '../utils/banners';
+import {
+  getSpaceDetails,
+  getSpaceMembers,
+  updateSpace,
+  removeSpaceMember,
+  leaveSpace,
+  transferSpaceOwnership,
+  deleteSpace,
+} from '../services/spacesService';
+
+export default function SpacePage() {
+  const { spaceId } = useParams();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+
+  const [space, setSpace] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [copiedId, setCopiedId] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editBanner, setEditBanner] = useState('');
+  const [transferTarget, setTransferTarget] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadSpace = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [sp, mems] = await Promise.all([
+        getSpaceDetails(spaceId),
+        getSpaceMembers(spaceId),
+      ]);
+      setSpace(sp);
+      setMembers(mems);
+      setEditName(sp.name || '');
+      setEditDesc(sp.description || '');
+      setEditBanner(sp.banner_url || '');
+    } catch (err) {
+      setError(err.message || 'Space not found or you are not a member.');
+    } finally {
+      setLoading(false);
+    }
+  }, [spaceId]);
+
+  useEffect(() => {
+    loadSpace();
+  }, [loadSpace]);
+
+  const isOwner = Boolean(space && user && space.owner_id === user.id);
+
+  const filteredMembers = members.filter((m) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.profile?.nickname?.toLowerCase().includes(q) ||
+      m.profile?.username?.toLowerCase().includes(q)
+    );
+  });
+
+  const inviteLink = space
+    ? `${window.location.origin}${window.location.pathname}#/join/${space.space_code}`
+    : '';
+
+  const handleCopy = (text, setter, label) => {
+    navigator.clipboard.writeText(text);
+    setter(true);
+    toast(`${label} copied!`, 'success');
+    setTimeout(() => setter(false), 2000);
+  };
+
+  const handleRemoveMember = async (member) => {
+    const name = member.profile?.nickname || member.profile?.username || 'this member';
+    if (
+      !window.confirm(
+        `Remove ${name} from ${space.name}? They will lose access to this Space, while their personal resources remain intact.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await removeSpaceMember({
+        spaceId: space.id,
+        targetUserId: member.user_id,
+        actorId: user.id,
+        spaceName: space.name,
+      });
+      toast(`Removed ${name} from Space.`, 'success');
+      loadSpace();
+    } catch (err) {
+      toast(err.message || 'Failed to remove member.', 'error');
+    }
+  };
+
+  const handleLeaveSpace = async () => {
+    if (isOwner) {
+      toast('As the Space owner, transfer ownership or delete the Space in Settings.', 'info');
+      setSettingsOpen(true);
+      return;
+    }
+    if (
+      !window.confirm(
+        `Leave "${space.name}"? Your personal subjects remain intact, and you will lose access to Space members' shared libraries.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await leaveSpace({ spaceId: space.id, userId: user.id });
+      toast(`You left "${space.name}".`, 'info');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      toast(err.message || 'Failed to leave Space.', 'error');
+    }
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateSpace(space.id, {
+        name: editName,
+        description: editDesc,
+        banner_url: editBanner,
+      });
+      toast('Space settings updated.', 'success');
+      setSettingsOpen(false);
+      loadSpace();
+    } catch (err) {
+      toast(err.message || 'Failed to update Space.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTransferOwnership = async () => {
+    if (!transferTarget) return;
+    const targetMember = members.find((m) => m.user_id === transferTarget);
+    const targetName = targetMember?.profile?.nickname || 'selected member';
+    if (!window.confirm(`Transfer ownership of "${space.name}" to ${targetName}?`)) return;
+    try {
+      await transferSpaceOwnership(space.id, transferTarget);
+      toast(`Ownership transferred to ${targetName}.`, 'success');
+      setSettingsOpen(false);
+      loadSpace();
+    } catch (err) {
+      toast(err.message || 'Failed to transfer ownership.', 'error');
+    }
+  };
+
+  const handleDeleteSpace = async () => {
+    if (
+      !window.confirm(
+        `Permanently delete "${space.name}"? Members' personal subjects and files will NOT be deleted, only this Space and its shares.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteSpace(space.id);
+      toast(`Space "${space.name}" deleted.`, 'success');
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      toast(err.message || 'Failed to delete Space.', 'error');
+    }
+  };
+
+  if (loading) {
+    return <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading Space...</div>;
+  }
+
+  if (error || !space) {
+    return (
+      <div className="empty-state">
+        <h2 style={{ margin: '0 0 8px' }}>Space Unavailable</h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
+          {error || 'Space not found.'}
+        </p>
+        <Link to="/dashboard" className="btn btn-primary">
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const otherMembers = members.filter((m) => m.user_id !== user.id);
+
+  return (
+    <div>
+      <nav className="breadcrumbs" aria-label="Breadcrumb">
+        <Link to="/dashboard" className="breadcrumb-item">
+          Dashboard
+        </Link>
+        <ChevronRight size={14} />
+        <span className="breadcrumb-item current">{space.name}</span>
+      </nav>
+
+      {/* Space Banner Header */}
+      <div className="surface-card" style={{ overflow: 'hidden', marginBottom: 24 }}>
+        <div
+          style={{
+            minHeight: 132,
+            backgroundImage: `url("${getBannerUrl(space.banner_url, 3)}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            position: 'relative',
+            padding: '20px 24px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(180deg, rgba(15,23,42,0.32) 0%, rgba(15,23,42,0.78) 100%)',
+            }}
+          />
+
+          <div style={{ position: 'relative', zIndex: 2, color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{space.name}</h1>
+              <span className="card-type-badge">ID: {space.space_code}</span>
+            </div>
+            <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'rgba(255,255,255,0.9)' }}>
+              Owner: {space.owner?.nickname || space.owner?.username} • {members.length}{' '}
+              {members.length === 1 ? 'member' : 'members'}
+              {space.description ? ` — ${space.description}` : ''}
+            </p>
+          </div>
+
+          <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => handleCopy(space.space_code, setCopiedId, 'Space ID')}
+            >
+              {copiedId ? <Check size={14} /> : <Copy size={14} />}
+              Copy Space ID
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => handleCopy(inviteLink, setCopiedLink, 'Invite Link')}
+            >
+              {copiedLink ? <Check size={14} /> : <Share2 size={14} />}
+              Copy Invite Link
+            </button>
+            {isOwner ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings size={14} /> Space Settings
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={handleLeaveSpace}
+              >
+                <LogOut size={14} /> Leave Space
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Members Header & Search */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
+            Members ({filteredMembers.length})
+          </h2>
+          <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+            Click any member to browse their shared subject library.
+          </p>
+        </div>
+
+        <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 11,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+            }}
+          />
+          <input
+            type="search"
+            className="form-input"
+            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
+            placeholder="Search members..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {/* Member Cards Grid */}
+      <div className="member-grid">
+        {filteredMembers.map((m) => {
+          const prof = m.profile || {};
+          const displayName = prof.nickname || prof.username || 'Student';
+          const isMe = m.user_id === user.id;
+
+          return (
+            <div key={m.id} className="member-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <Avatar src={prof.avatar_url} name={displayName} size={46} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div
+                    style={{
+                      fontWeight: 600,
+                      fontSize: 15,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {displayName} {isMe && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(You)</span>}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    @{prof.username}
+                  </div>
+                </div>
+                {m.role === 'owner' && <span className="badge badge-accent">Owner</span>}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <BookOpen size={14} />
+                <span>
+                  {m.shared_subject_count} shared{' '}
+                  {m.shared_subject_count === 1 ? 'subject' : 'subjects'}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
+                <Link
+                  to={`/space/${space.id}/member/${m.user_id}`}
+                  className="btn btn-primary btn-sm"
+                  style={{ flex: 1 }}
+                >
+                  <Users size={14} /> View Resources
+                </Link>
+
+                {isOwner && !isMe && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    title="Remove member"
+                    onClick={() => handleRemoveMember(m)}
+                  >
+                    <UserMinus size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Space Settings Modal (Owner) */}
+      <Modal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title="Space Settings"
+        maxWidth={540}
+      >
+        <form onSubmit={handleSaveSettings}>
+          <div className="form-group">
+            <label className="form-label">Space Name</label>
+            <input
+              type="text"
+              className="form-input"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Description</label>
+            <textarea
+              className="form-textarea"
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+            />
+          </div>
+          <BannerPicker value={editBanner} onChange={setEditBanner} />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Space Details'}
+            </button>
+          </div>
+        </form>
+
+        <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '18px 0' }} />
+
+        <div style={{ marginBottom: 18 }}>
+          <h4 style={{ margin: '0 0 8px', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ShieldAlert size={16} /> Transfer Ownership
+          </h4>
+          {otherMembers.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+              Add another member to transfer Space ownership.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <select
+                className="form-select"
+                value={transferTarget}
+                onChange={(e) => setTransferTarget(e.target.value)}
+              >
+                <option value="">Select a member...</option>
+                {otherMembers.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.profile?.nickname} (@{m.profile?.username})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!transferTarget}
+                onClick={handleTransferOwnership}
+              >
+                Transfer
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid rgba(220,38,38,0.3)',
+            backgroundColor: 'var(--danger-bg)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--danger)' }}>
+              Delete Space
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              Personal libraries of members are preserved.
+            </div>
+          </div>
+          <button type="button" className="btn btn-danger btn-sm" onClick={handleDeleteSpace}>
+            <Trash2 size={14} /> Delete Space
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,1146 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Folder,
+  FolderPlus,
+  Upload,
+  Link2,
+  FileText,
+  Image as ImageIcon,
+  File,
+  MoreVertical,
+  Eye,
+  Download,
+  ExternalLink,
+  ChevronRight,
+  Search,
+  Edit3,
+  Trash2,
+  FolderInput,
+  Share2,
+  ArrowLeft,
+  Info,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import Modal from './Modal';
+import { EditSubjectModal, ShareSubjectModal } from './WorkspaceModals';
+import {
+  getSubjectById,
+  getFoldersBySubject,
+  createFolder,
+  renameFolder,
+  moveFolder,
+  deleteFolder,
+} from '../services/subjectsService';
+import {
+  getResourcesBySubject,
+  uploadFileResource,
+  addLinkResource,
+  renameResource,
+  moveResource,
+  deleteResource,
+  getPreviewSignedUrl,
+  downloadFileResource,
+} from '../services/resourcesService';
+import {
+  formatDate,
+  formatFileSize,
+  getFileCategory,
+  isBrowserPreviewable,
+} from '../utils/formatters';
+import { getBannerUrl } from '../utils/banners';
+
+export default function SubjectExplorer({ subjectId, spaceContext = null, memberContext = null }) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const [subject, setSubject] = useState(null);
+  const [folders, setFolders] = useState([]);
+  const [resources, setResources] = useState([]);
+  const [currentFolderId, setCurrentFolderId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Menus & Modals
+  const [openMenuKey, setOpenMenuKey] = useState(null);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderNameInput, setFolderNameInput] = useState('');
+  const [renamingFolder, setRenamingFolder] = useState(null);
+  const [movingFolder, setMovingFolder] = useState(null);
+  const [moveTargetFolderId, setMoveTargetFolderId] = useState('');
+
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkTitle, setLinkTitle] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+
+  const [renamingResource, setRenamingResource] = useState(null);
+  const [resourceNameInput, setResourceNameInput] = useState('');
+  const [movingResource, setMovingResource] = useState(null);
+  const [moveResTargetId, setMoveResTargetId] = useState('');
+
+  const [editSubjectOpen, setEditSubjectOpen] = useState(false);
+  const [shareSubjectOpen, setShareSubjectOpen] = useState(false);
+  const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
+  const [detailResource, setDetailResource] = useState(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [subj, flds, ress] = await Promise.all([
+        getSubjectById(subjectId),
+        getFoldersBySubject(subjectId),
+        getResourcesBySubject(subjectId),
+      ]);
+      setSubject(subj);
+      setFolders(flds);
+      setResources(ress);
+    } catch (err) {
+      setError(err.message || 'You do not have access to this subject or it does not exist.');
+    } finally {
+      setLoading(false);
+    }
+  }, [subjectId]);
+
+  useEffect(() => {
+    loadData();
+    setCurrentFolderId(null);
+  }, [loadData]);
+
+  useEffect(() => {
+    const close = () => setOpenMenuKey(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, []);
+
+  const isOwner = Boolean(subject && user && subject.owner_id === user.id);
+
+  // Build folder breadcrumb trail
+  const folderTrail = useMemo(() => {
+    const map = new Map(folders.map((f) => [f.id, f]));
+    const trail = [];
+    let cursor = currentFolderId ? map.get(currentFolderId) : null;
+    const guard = new Set();
+    while (cursor && !guard.has(cursor.id)) {
+      guard.add(cursor.id);
+      trail.unshift(cursor);
+      cursor = cursor.parent_folder_id ? map.get(cursor.parent_folder_id) : null;
+    }
+    return trail;
+  }, [folders, currentFolderId]);
+
+  // Filter visible folders and resources
+  const visibleFolders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return folders.filter((f) => f.name.toLowerCase().includes(q));
+    }
+    return folders.filter((f) => (f.parent_folder_id || null) === (currentFolderId || null));
+  }, [folders, currentFolderId, searchQuery]);
+
+  const visibleResources = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return resources.filter((r) => r.file_name.toLowerCase().includes(q));
+    }
+    return resources.filter((r) => (r.folder_id || null) === (currentFolderId || null));
+  }, [resources, currentFolderId, searchQuery]);
+
+  // Compute invalid move targets for a folder (cannot move into itself or descendants)
+  const getDescendantIds = useCallback(
+    (rootId) => {
+      const ids = new Set([rootId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const f of folders) {
+          if (f.parent_folder_id && ids.has(f.parent_folder_id) && !ids.has(f.id)) {
+            ids.add(f.id);
+            added = true;
+          }
+        }
+      }
+      return ids;
+    },
+    [folders]
+  );
+
+  // Handlers
+  const handleCreateOrRenameFolder = async (e) => {
+    e.preventDefault();
+    if (!folderNameInput.trim()) return;
+    try {
+      if (renamingFolder) {
+        await renameFolder(renamingFolder.id, folderNameInput);
+        toast('Folder renamed.', 'success');
+      } else {
+        await createFolder({
+          subjectId,
+          parentFolderId: currentFolderId,
+          name: folderNameInput,
+          userId: user.id,
+        });
+        toast('Folder created.', 'success');
+      }
+      setFolderModalOpen(false);
+      setFolderNameInput('');
+      setRenamingFolder(null);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Folder operation failed.', 'error');
+    }
+  };
+
+  const handleMoveFolder = async (e) => {
+    e.preventDefault();
+    if (!movingFolder) return;
+    try {
+      await moveFolder(movingFolder.id, moveTargetFolderId || null);
+      toast('Folder moved.', 'success');
+      setMovingFolder(null);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to move folder.', 'error');
+    }
+  };
+
+  const handleDeleteFolder = async (folder) => {
+    if (
+      !window.confirm(
+        `Delete folder "${folder.name}" and all subfolders/files inside it? Other folders in this subject will not be affected.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteFolder(folder.id, subjectId);
+      if (currentFolderId === folder.id) setCurrentFolderId(folder.parent_folder_id || null);
+      toast(`Deleted "${folder.name}".`, 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to delete folder.', 'error');
+    }
+  };
+
+  const handleUploadFiles = async (e) => {
+    e.preventDefault();
+    if (!selectedFiles.length) return;
+    setUploading(true);
+    let successCount = 0;
+    try {
+      for (const file of selectedFiles) {
+        await uploadFileResource({
+          file,
+          ownerId: user.id,
+          subjectId,
+          folderId: currentFolderId,
+        });
+        successCount += 1;
+      }
+      toast(`Uploaded ${successCount} file${successCount > 1 ? 's' : ''}.`, 'success');
+      setUploadModalOpen(false);
+      setSelectedFiles([]);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'File upload failed.', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAddLink = async (e) => {
+    e.preventDefault();
+    if (!linkTitle.trim() || !linkUrl.trim()) return;
+    try {
+      await addLinkResource({
+        title: linkTitle,
+        url: linkUrl,
+        ownerId: user.id,
+        subjectId,
+        folderId: currentFolderId,
+      });
+      toast('External link added.', 'success');
+      setLinkModalOpen(false);
+      setLinkTitle('');
+      setLinkUrl('');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to add link.', 'error');
+    }
+  };
+
+  const handleRenameResource = async (e) => {
+    e.preventDefault();
+    if (!renamingResource || !resourceNameInput.trim()) return;
+    try {
+      await renameResource(renamingResource.id, resourceNameInput);
+      toast('Resource renamed.', 'success');
+      setRenamingResource(null);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to rename resource.', 'error');
+    }
+  };
+
+  const handleMoveResource = async (e) => {
+    e.preventDefault();
+    if (!movingResource) return;
+    try {
+      await moveResource(movingResource.id, moveResTargetId || null);
+      toast('Resource moved.', 'success');
+      setMovingResource(null);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to move resource.', 'error');
+    }
+  };
+
+  const handleDeleteResource = async (res) => {
+    if (!window.confirm(`Delete "${res.file_name}"?`)) return;
+    try {
+      await deleteResource(res);
+      toast('Resource deleted.', 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to delete resource.', 'error');
+    }
+  };
+
+  const handlePreview = async (res) => {
+    if (res.resource_type === 'link') {
+      try {
+        const url = await getPreviewSignedUrl(res, user.id);
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } catch (err) {
+        toast(err.message || 'Unable to open link.', 'error');
+      }
+      return;
+    }
+
+    if (!isBrowserPreviewable(res.mime_type, res.file_name)) {
+      setPreviewFallbackResource(res);
+      return;
+    }
+
+    try {
+      const signedUrl = await getPreviewSignedUrl(res, user.id);
+      window.open(signedUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast(err.message || 'Preview failed.', 'error');
+    }
+  };
+
+  const handleDownload = async (res) => {
+    try {
+      await downloadFileResource(res, user.id);
+      toast(`Downloading "${res.file_name}"...`, 'info');
+    } catch (err) {
+      toast(err.message || 'Download failed.', 'error');
+    }
+  };
+
+  const renderResourceIcon = (res) => {
+    if (res.resource_type === 'link') return <Link2 size={18} color="var(--accent)" />;
+    const cat = getFileCategory(res);
+    if (cat === 'PDF') return <FileText size={18} color="#dc2626" />;
+    if (cat === 'Image') return <ImageIcon size={18} color="#059669" />;
+    return <File size={18} color="var(--text-secondary)" />;
+  };
+
+  if (loading) {
+    return <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading subject...</div>;
+  }
+
+  if (error || !subject) {
+    return (
+      <div className="empty-state">
+        <h2 style={{ margin: '0 0 8px' }}>Access Restricted</h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
+          {error || 'Subject not found.'}
+        </p>
+        <Link to="/dashboard" className="btn btn-primary">
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Breadcrumbs */}
+      <nav className="breadcrumbs" aria-label="Breadcrumb">
+        <Link to="/dashboard" className="breadcrumb-item">
+          Dashboard
+        </Link>
+
+        {spaceContext && (
+          <>
+            <ChevronRight size={14} />
+            <Link to={`/space/${spaceContext.id}`} className="breadcrumb-item">
+              {spaceContext.name}
+            </Link>
+          </>
+        )}
+
+        {memberContext && spaceContext && (
+          <>
+            <ChevronRight size={14} />
+            <Link
+              to={`/space/${spaceContext.id}/member/${memberContext.id}`}
+              className="breadcrumb-item"
+            >
+              {memberContext.nickname}
+            </Link>
+          </>
+        )}
+
+        <ChevronRight size={14} />
+        <button
+          type="button"
+          className={`breadcrumb-item ${!currentFolderId ? 'current' : ''}`}
+          onClick={() => setCurrentFolderId(null)}
+        >
+          {subject.name}
+        </button>
+
+        {folderTrail.map((f, index) => {
+          const isLast = index === folderTrail.length - 1;
+          return (
+            <span key={f.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ChevronRight size={14} />
+              <button
+                type="button"
+                className={`breadcrumb-item ${isLast ? 'current' : ''}`}
+                onClick={() => !isLast && setCurrentFolderId(f.id)}
+              >
+                {f.name}
+              </button>
+            </span>
+          );
+        })}
+      </nav>
+
+      {/* Subject Banner Header */}
+      <div
+        className="surface-card"
+        style={{
+          overflow: 'hidden',
+          marginBottom: 20,
+        }}
+      >
+        <div
+          style={{
+            height: 112,
+            backgroundImage: `url("${getBannerUrl(subject.banner_url)}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            position: 'relative',
+            padding: '18px 22px',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(180deg, rgba(15,23,42,0.3) 0%, rgba(15,23,42,0.75) 100%)',
+            }}
+          />
+          <div style={{ position: 'relative', zIndex: 2, color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>{subject.name}</h1>
+              {!isOwner && <span className="card-type-badge">Read-only Library</span>}
+            </div>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.88)' }}>
+              Owner: {subject.owner?.nickname || subject.owner?.username}
+              {subject.description ? ` — ${subject.description}` : ''}
+            </p>
+          </div>
+
+          <div style={{ position: 'relative', zIndex: 2, display: 'flex', gap: 8 }}>
+            {spaceContext && memberContext && (
+              <Link
+                to={`/space/${spaceContext.id}/member/${memberContext.id}`}
+                className="btn btn-secondary btn-sm"
+              >
+                <ArrowLeft size={14} /> Back to {memberContext.nickname}
+              </Link>
+            )}
+            {isOwner && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShareSubjectOpen(true)}
+                >
+                  <Share2 size={14} /> Share
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setEditSubjectOpen(true)}
+                >
+                  <Edit3 size={14} /> Edit
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="explorer-toolbar">
+        <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 360 }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 11,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+            }}
+          />
+          <input
+            type="search"
+            className="form-input"
+            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
+            placeholder="Search folders and resources in this subject..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        {isOwner && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setRenamingFolder(null);
+                setFolderNameInput('');
+                setFolderModalOpen(true);
+              }}
+            >
+              <FolderPlus size={15} /> New Folder
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setLinkModalOpen(true)}
+            >
+              <Link2 size={15} /> Add Link
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setUploadModalOpen(true)}
+            >
+              <Upload size={15} /> Upload Files
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Folders Section */}
+      {visibleFolders.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--text-muted)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              marginBottom: 10,
+            }}
+          >
+            Folders
+          </div>
+          <div className="folder-grid">
+            {visibleFolders.map((folder) => {
+              const menuKey = `folder-${folder.id}`;
+              return (
+                <div
+                  key={folder.id}
+                  className="folder-card"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCurrentFolderId(folder.id);
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <Folder size={19} color="var(--accent)" style={{ flexShrink: 0 }} />
+                    <span
+                      style={{
+                        fontWeight: 500,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {folder.name}
+                    </span>
+                  </div>
+
+                  {isOwner && (
+                    <div
+                      className="dropdown-container"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        onClick={() => setOpenMenuKey(openMenuKey === menuKey ? null : menuKey)}
+                        aria-label="Folder options"
+                      >
+                        <MoreVertical size={15} />
+                      </button>
+                      {openMenuKey === menuKey && (
+                        <div className="dropdown-menu">
+                          <button
+                            type="button"
+                            className="dropdown-item"
+                            onClick={() => {
+                              setOpenMenuKey(null);
+                              setCurrentFolderId(folder.id);
+                            }}
+                          >
+                            <Folder size={14} /> Open
+                          </button>
+                          <button
+                            type="button"
+                            className="dropdown-item"
+                            onClick={() => {
+                              setOpenMenuKey(null);
+                              setRenamingFolder(folder);
+                              setFolderNameInput(folder.name);
+                              setFolderModalOpen(true);
+                            }}
+                          >
+                            <Edit3 size={14} /> Rename
+                          </button>
+                          <button
+                            type="button"
+                            className="dropdown-item"
+                            onClick={() => {
+                              setOpenMenuKey(null);
+                              setMovingFolder(folder);
+                              setMoveTargetFolderId(folder.parent_folder_id || '');
+                            }}
+                          >
+                            <FolderInput size={14} /> Move
+                          </button>
+                          <button
+                            type="button"
+                            className="dropdown-item danger"
+                            onClick={() => {
+                              setOpenMenuKey(null);
+                              handleDeleteFolder(folder);
+                            }}
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Resources Table */}
+      <div>
+        <div
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+            color: 'var(--text-muted)',
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            marginBottom: 10,
+          }}
+        >
+          Resources ({visibleResources.length})
+        </div>
+
+        {visibleResources.length === 0 && visibleFolders.length === 0 ? (
+          <div className="empty-state">
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              {searchQuery
+                ? 'No folders or resources match your search.'
+                : 'This folder is empty.'}
+            </p>
+          </div>
+        ) : visibleResources.length > 0 ? (
+          <div className="resource-table-wrap">
+            <table className="resource-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Type</th>
+                  <th>Size</th>
+                  <th>Uploaded By</th>
+                  <th>Date</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleResources.map((res) => {
+                  const isLink = res.resource_type === 'link';
+                  const menuKey = `res-${res.id}`;
+
+                  return (
+                    <tr key={res.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {renderResourceIcon(res)}
+                          <span style={{ fontWeight: 500 }}>{res.file_name}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="badge">{getFileCategory(res)}</span>
+                      </td>
+                      <td style={{ color: 'var(--text-secondary)' }}>
+                        {isLink ? 'URL' : formatFileSize(res.file_size)}
+                      </td>
+                      <td style={{ color: 'var(--text-secondary)' }}>
+                        {res.owner?.nickname || res.owner?.username || 'Student'}
+                      </td>
+                      <td style={{ color: 'var(--text-secondary)' }}>
+                        {formatDate(res.created_at)}
+                      </td>
+                      <td>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            gap: 6,
+                          }}
+                        >
+                          {isLink ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handlePreview(res)}
+                            >
+                              <ExternalLink size={13} /> Open Link
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handlePreview(res)}
+                              >
+                                <Eye size={13} /> Preview
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => handleDownload(res)}
+                              >
+                                <Download size={13} /> Download
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            title="Resource details"
+                            onClick={() => setDetailResource(res)}
+                          >
+                            <Info size={15} />
+                          </button>
+
+                          {isOwner && (
+                            <div
+                              className="dropdown-container"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                onClick={() =>
+                                  setOpenMenuKey(openMenuKey === menuKey ? null : menuKey)
+                                }
+                              >
+                                <MoreVertical size={15} />
+                              </button>
+                              {openMenuKey === menuKey && (
+                                <div className="dropdown-menu">
+                                  <button
+                                    type="button"
+                                    className="dropdown-item"
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      setRenamingResource(res);
+                                      setResourceNameInput(res.file_name);
+                                    }}
+                                  >
+                                    <Edit3 size={14} /> Rename
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="dropdown-item"
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      setMovingResource(res);
+                                      setMoveResTargetId(res.folder_id || '');
+                                    }}
+                                  >
+                                    <FolderInput size={14} /> Move
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="dropdown-item danger"
+                                    onClick={() => {
+                                      setOpenMenuKey(null);
+                                      handleDeleteResource(res);
+                                    }}
+                                  >
+                                    <Trash2 size={14} /> Delete
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Create / Rename Folder Modal */}
+      <Modal
+        isOpen={folderModalOpen}
+        onClose={() => setFolderModalOpen(false)}
+        title={renamingFolder ? 'Rename Folder' : 'Create Folder'}
+      >
+        <form onSubmit={handleCreateOrRenameFolder}>
+          <div className="form-group">
+            <label className="form-label">Folder Name</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. Unit 1 — Previous Year Papers"
+              value={folderNameInput}
+              onChange={(e) => setFolderNameInput(e.target.value)}
+              required
+              autoFocus
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setFolderModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              {renamingFolder ? 'Save' : 'Create Folder'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Move Folder Modal */}
+      <Modal
+        isOpen={Boolean(movingFolder)}
+        onClose={() => setMovingFolder(null)}
+        title={`Move "${movingFolder?.name || ''}"`}
+      >
+        <form onSubmit={handleMoveFolder}>
+          <div className="form-group">
+            <label className="form-label">Destination Folder</label>
+            <select
+              className="form-select"
+              value={moveTargetFolderId}
+              onChange={(e) => setMoveTargetFolderId(e.target.value)}
+            >
+              <option value="">Subject Root ({subject.name})</option>
+              {movingFolder &&
+                folders
+                  .filter((f) => !getDescendantIds(movingFolder.id).has(f.id))
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+            </select>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setMovingFolder(null)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Move Here
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Upload Files Modal */}
+      <Modal
+        isOpen={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        title="Upload Study Resources"
+      >
+        <form onSubmit={handleUploadFiles}>
+          <div className="form-group">
+            <label className="form-label">Select Files (PDF, DOC, DOCX, PPT, PPTX, Images, TXT)</label>
+            <input
+              type="file"
+              className="form-input"
+              multiple
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.gif"
+              onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+              required
+            />
+            <span className="form-hint">Max 50 MB per file. Stored securely in private cloud storage.</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setUploadModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={uploading}>
+              {uploading ? 'Uploading...' : 'Upload'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add External Link Modal */}
+      <Modal
+        isOpen={linkModalOpen}
+        onClose={() => setLinkModalOpen(false)}
+        title="Add External Link"
+      >
+        <form onSubmit={handleAddLink}>
+          <div className="form-group">
+            <label className="form-label">Link Title</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g. Gate Overflow OS Notes"
+              value={linkTitle}
+              onChange={(e) => setLinkTitle(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">URL</label>
+            <input
+              type="url"
+              className="form-input"
+              placeholder="https://example.com/notes"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setLinkModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Add Link
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Rename Resource Modal */}
+      <Modal
+        isOpen={Boolean(renamingResource)}
+        onClose={() => setRenamingResource(null)}
+        title="Rename Resource"
+      >
+        <form onSubmit={handleRenameResource}>
+          <div className="form-group">
+            <label className="form-label">Display Name</label>
+            <input
+              type="text"
+              className="form-input"
+              value={resourceNameInput}
+              onChange={(e) => setResourceNameInput(e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setRenamingResource(null)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Save
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Move Resource Modal */}
+      <Modal
+        isOpen={Boolean(movingResource)}
+        onClose={() => setMovingResource(null)}
+        title={`Move "${movingResource?.file_name || ''}"`}
+      >
+        <form onSubmit={handleMoveResource}>
+          <div className="form-group">
+            <label className="form-label">Destination Folder</label>
+            <select
+              className="form-select"
+              value={moveResTargetId}
+              onChange={(e) => setMoveResTargetId(e.target.value)}
+            >
+              <option value="">Subject Root ({subject.name})</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setMovingResource(null)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Move Resource
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Non-native Preview Explanation Modal */}
+      <Modal
+        isOpen={Boolean(previewFallbackResource)}
+        onClose={() => setPreviewFallbackResource(null)}
+        title="Download Required for Preview"
+      >
+        <p style={{ margin: '0 0 16px', color: 'var(--text-secondary)' }}>
+          <strong>{previewFallbackResource?.file_name}</strong> ({getFileCategory(previewFallbackResource || {})})
+          cannot be rendered natively in a browser tab. Download the original file to open it in
+          your desktop viewer.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setPreviewFallbackResource(null)}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              handleDownload(previewFallbackResource);
+              setPreviewFallbackResource(null);
+            }}
+          >
+            <Download size={15} /> Download Original File
+          </button>
+        </div>
+      </Modal>
+
+      {/* Resource Details Modal */}
+      <Modal
+        isOpen={Boolean(detailResource)}
+        onClose={() => setDetailResource(null)}
+        title="Resource Details"
+      >
+        {detailResource && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
+            <div>
+              <strong>Name:</strong> {detailResource.file_name}
+            </div>
+            <div>
+              <strong>Type:</strong> {getFileCategory(detailResource)}
+            </div>
+            <div>
+              <strong>Size:</strong>{' '}
+              {detailResource.resource_type === 'link'
+                ? 'External URL'
+                : formatFileSize(detailResource.file_size)}
+            </div>
+            <div>
+              <strong>Uploaded by:</strong>{' '}
+              {detailResource.owner?.nickname || detailResource.owner?.username}
+            </div>
+            <div>
+              <strong>Uploaded on:</strong> {formatDate(detailResource.created_at)}
+            </div>
+            {detailResource.external_url && (
+              <div>
+                <strong>URL:</strong>{' '}
+                <a
+                  href={detailResource.external_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--accent)', wordBreak: 'break-all' }}
+                >
+                  {detailResource.external_url}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <EditSubjectModal
+        isOpen={editSubjectOpen}
+        onClose={() => setEditSubjectOpen(false)}
+        subject={subject}
+        onUpdated={loadData}
+      />
+
+      <ShareSubjectModal
+        isOpen={shareSubjectOpen}
+        onClose={() => setShareSubjectOpen(false)}
+        subject={subject}
+        onChanged={loadData}
+      />
+    </div>
+  );
+}

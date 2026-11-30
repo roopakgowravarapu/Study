@@ -1,0 +1,444 @@
+import { useEffect, useState, useCallback } from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import {
+  MoreVertical,
+  FolderPlus,
+  Compass,
+  LogIn,
+  Share2,
+  Edit3,
+  Trash2,
+  Copy,
+  Users,
+  Lock,
+  Globe,
+  ExternalLink,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { getMySubjects, deleteSubject } from '../services/subjectsService';
+import { getMySpaces, leaveSpace } from '../services/spacesService';
+import { getBannerUrl } from '../utils/banners';
+import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
+
+export default function DashboardPage() {
+  const { user, profile } = useAuth();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const { refreshKey, openModal } = useOutletContext();
+
+  const [subjects, setSubjects] = useState([]);
+  const [spaces, setSpaces] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('all'); // 'all' | 'subjects' | 'spaces'
+  const [openMenuId, setOpenMenuId] = useState(null);
+
+  const [editingSubject, setEditingSubject] = useState(null);
+  const [sharingSubject, setSharingSubject] = useState(null);
+
+  const loadWorkspace = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [mySubjects, mySpaces] = await Promise.all([
+        getMySubjects(user.id),
+        getMySpaces(user.id),
+      ]);
+      setSubjects(mySubjects);
+      setSpaces(mySpaces);
+    } catch (err) {
+      toast(err.message || 'Failed to load workspace.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [user, toast]);
+
+  useEffect(() => {
+    loadWorkspace();
+  }, [loadWorkspace, refreshKey]);
+
+  useEffect(() => {
+    const closeMenus = () => setOpenMenuId(null);
+    window.addEventListener('click', closeMenus);
+    return () => window.removeEventListener('click', closeMenus);
+  }, []);
+
+  const handleDeleteSubject = async (subject) => {
+    if (
+      !window.confirm(
+        `Delete "${subject.name}"? All folders and uploaded resources inside this subject will be permanently deleted.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteSubject(subject.id);
+      toast(`Deleted "${subject.name}".`, 'success');
+      loadWorkspace();
+    } catch (err) {
+      toast(err.message || 'Failed to delete subject.', 'error');
+    }
+  };
+
+  const handleLeaveSpace = async (space) => {
+    if (space.owner_id === user.id) {
+      toast('Owners must transfer ownership or delete the Space in Space Settings.', 'info');
+      navigate(`/space/${space.id}`);
+      return;
+    }
+    if (
+      !window.confirm(
+        `Leave "${space.name}"? Your personal subjects will remain intact, and you will lose access to shared materials in this Space.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await leaveSpace({ spaceId: space.id, userId: user.id });
+      toast(`Left "${space.name}".`, 'success');
+      loadWorkspace();
+    } catch (err) {
+      toast(err.message || 'Could not leave Space.', 'error');
+    }
+  };
+
+  const copySpaceId = (code) => {
+    navigator.clipboard.writeText(code);
+    toast(`Copied Space ID: ${code}`, 'success');
+  };
+
+  const unifiedCards = [
+    ...(filter === 'all' || filter === 'subjects'
+      ? subjects.map((s, idx) => ({ kind: 'subject', item: s, idx }))
+      : []),
+    ...(filter === 'all' || filter === 'spaces'
+      ? spaces.map((sp, idx) => ({ kind: 'space', item: sp, idx: idx + 3 }))
+      : []),
+  ];
+
+  const isEmpty = !loading && subjects.length === 0 && spaces.length === 0;
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 16,
+          marginBottom: 24,
+        }}
+      >
+        <div>
+          <p style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-secondary)' }}>
+            Welcome back, <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
+          </p>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>
+            My Workspace
+          </h1>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${filter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setFilter('all')}
+          >
+            All ({subjects.length + spaces.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${filter === 'subjects' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setFilter('subjects')}
+          >
+            Subjects ({subjects.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${filter === 'spaces' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setFilter('spaces')}
+          >
+            Spaces ({spaces.length})
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="workspace-grid">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="classroom-card"
+              style={{ height: 220, backgroundColor: 'var(--bg-subtle)' }}
+            />
+          ))}
+        </div>
+      ) : isEmpty ? (
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <Compass size={24} />
+          </div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 600 }}>
+            Your study workspace starts here.
+          </h2>
+          <p
+            style={{
+              margin: '0 auto 22px',
+              maxWidth: 440,
+              color: 'var(--text-secondary)',
+              fontSize: 14,
+            }}
+          >
+            Create personal subjects to organize your notes and PYQs, or create and join Spaces to
+            discover classmates&apos; study libraries.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openModal('subject')}
+            >
+              <FolderPlus size={16} /> Create Subject
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => openModal('space')}
+            >
+              <Compass size={16} /> Create Space
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => openModal('join')}
+            >
+              <LogIn size={16} /> Join Space
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="workspace-grid">
+          {unifiedCards.map(({ kind, item, idx }) => {
+            if (kind === 'subject') {
+              const isShared = item.shares && item.shares.length > 0;
+              const menuKey = `subject-${item.id}`;
+
+              return (
+                <article key={menuKey} className="classroom-card">
+                  <div
+                    className="classroom-card-banner"
+                    style={{ backgroundImage: `url("${getBannerUrl(item.banner_url, idx)}")` }}
+                    onClick={() => navigate(`/subject/${item.id}`)}
+                  >
+                    <div className="classroom-card-banner-top">
+                      <span className="card-type-badge">
+                        {isShared ? <Globe size={11} /> : <Lock size={11} />}
+                        {isShared ? `Shared (${item.shares.length})` : 'Personal'}
+                      </span>
+
+                      <div
+                        className="dropdown-container"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className="card-menu-btn"
+                          aria-label="Subject options"
+                          onClick={() => setOpenMenuId(openMenuId === menuKey ? null : menuKey)}
+                        >
+                          <MoreVertical size={16} />
+                        </button>
+                        {openMenuId === menuKey && (
+                          <div className="dropdown-menu">
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => navigate(`/subject/${item.id}`)}
+                            >
+                              <ExternalLink size={14} /> Open Subject
+                            </button>
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setSharingSubject(item);
+                              }}
+                            >
+                              <Share2 size={14} /> Manage Sharing
+                            </button>
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditingSubject(item);
+                              }}
+                            >
+                              <Edit3 size={14} /> Rename / Edit Banner
+                            </button>
+                            <button
+                              type="button"
+                              className="dropdown-item danger"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                handleDeleteSubject(item);
+                              }}
+                            >
+                              <Trash2 size={14} /> Delete Subject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="classroom-card-banner-bottom">
+                      <h3 className="classroom-card-title">{item.name}</h3>
+                      <p className="classroom-card-subtitle">
+                        {item.owner?.nickname || profile?.nickname || 'You'} — Personal
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="classroom-card-body">
+                    <p className="classroom-card-desc">
+                      {item.description || 'Personal subject library for notes, PDFs, and links.'}
+                    </p>
+                  </div>
+
+                  <div className="classroom-card-footer">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSharingSubject(item)}
+                    >
+                      <Share2 size={14} /> Share
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => navigate(`/subject/${item.id}`)}
+                    >
+                      Open Library
+                    </button>
+                  </div>
+                </article>
+              );
+            }
+
+            // SPACE CARD
+            const menuKey = `space-${item.id}`;
+            const isOwner = item.owner_id === user.id;
+
+            return (
+              <article key={menuKey} className="classroom-card">
+                <div
+                  className="classroom-card-banner"
+                  style={{ backgroundImage: `url("${getBannerUrl(item.banner_url, idx)}")` }}
+                  onClick={() => navigate(`/space/${item.id}`)}
+                >
+                  <div className="classroom-card-banner-top">
+                    <span className="card-type-badge">
+                      <Users size={11} />
+                      Space {isOwner ? '• Owner' : '• Member'}
+                    </span>
+
+                    <div className="dropdown-container" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="card-menu-btn"
+                        aria-label="Space options"
+                        onClick={() => setOpenMenuId(openMenuId === menuKey ? null : menuKey)}
+                      >
+                        <MoreVertical size={16} />
+                      </button>
+                      {openMenuId === menuKey && (
+                        <div className="dropdown-menu">
+                          <button
+                            type="button"
+                            className="dropdown-item"
+                            onClick={() => navigate(`/space/${item.id}`)}
+                          >
+                            <ExternalLink size={14} /> Open Space
+                          </button>
+                          <button
+                            type="button"
+                            className="dropdown-item"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              copySpaceId(item.space_code);
+                            }}
+                          >
+                            <Copy size={14} /> Copy Space ID
+                          </button>
+                          {!isOwner && (
+                            <button
+                              type="button"
+                              className="dropdown-item danger"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                handleLeaveSpace(item);
+                              }}
+                            >
+                              <Trash2 size={14} /> Leave Space
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="classroom-card-banner-bottom">
+                    <h3 className="classroom-card-title">{item.name}</h3>
+                    <p className="classroom-card-subtitle">
+                      Created by {item.owner?.nickname || 'Member'} — Space
+                    </p>
+                  </div>
+                </div>
+
+                <div className="classroom-card-body">
+                  <p className="classroom-card-desc">
+                    {item.description || 'Collaborative Space for browsing member resource libraries.'}
+                  </p>
+                </div>
+
+                <div className="classroom-card-footer">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => copySpaceId(item.space_code)}
+                    title="Copy Space ID"
+                  >
+                    <Copy size={13} /> {item.space_code}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/space/${item.id}`)}
+                  >
+                    Enter Space
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <EditSubjectModal
+        isOpen={Boolean(editingSubject)}
+        onClose={() => setEditingSubject(null)}
+        subject={editingSubject}
+        onUpdated={loadWorkspace}
+      />
+
+      <ShareSubjectModal
+        isOpen={Boolean(sharingSubject)}
+        onClose={() => setSharingSubject(null)}
+        subject={sharingSubject}
+        onChanged={loadWorkspace}
+      />
+    </div>
+  );
+}

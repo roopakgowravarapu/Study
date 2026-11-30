@@ -1,0 +1,746 @@
+-- ============================================================================
+-- STUDYSPACE — Complete Supabase PostgreSQL Schema, Functions, Triggers & RLS
+-- Run this entire script in the Supabase SQL Editor (Dashboard > SQL Editor)
+-- ============================================================================
+
+-- Enable UUID generation
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- ============================================================================
+-- 1. TABLES
+-- ============================================================================
+
+-- User Profiles (publicly visible display info; NEVER store email here)
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  username text UNIQUE NOT NULL CHECK (char_length(username) >= 3 AND char_length(username) <= 30 AND username ~ '^[a-zA-Z0-9_]+$'),
+  nickname text NOT NULL CHECK (char_length(nickname) >= 1 AND char_length(nickname) <= 50),
+  avatar_url text,
+  bio text DEFAULT '',
+  theme text NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Spaces (collaborative hubs where members browse each other's shared libraries)
+CREATE TABLE IF NOT EXISTS public.spaces (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_code text UNIQUE NOT NULL,
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
+  description text DEFAULT '',
+  banner_url text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Space Memberships
+CREATE TABLE IF NOT EXISTS public.space_members (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (space_id, user_id)
+);
+
+-- Personal Subjects (always owned by one user; private by default)
+CREATE TABLE IF NOT EXISTS public.subjects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
+  description text DEFAULT '',
+  banner_url text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Selective Subject Sharing with Spaces (no file duplication)
+CREATE TABLE IF NOT EXISTS public.subject_space_shares (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject_id uuid NOT NULL REFERENCES public.subjects(id) ON DELETE CASCADE,
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  shared_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (subject_id, space_id)
+);
+
+-- Hierarchical Nested Folders inside Subjects
+CREATE TABLE IF NOT EXISTS public.folders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject_id uuid NOT NULL REFERENCES public.subjects(id) ON DELETE CASCADE,
+  parent_folder_id uuid REFERENCES public.folders(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
+  created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Resources (uploaded files or external links)
+CREATE TABLE IF NOT EXISTS public.resources (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  subject_id uuid NOT NULL REFERENCES public.subjects(id) ON DELETE CASCADE,
+  folder_id uuid REFERENCES public.folders(id) ON DELETE CASCADE,
+  file_name text NOT NULL CHECK (char_length(file_name) >= 1 AND char_length(file_name) <= 255),
+  storage_path text,
+  mime_type text,
+  file_size bigint DEFAULT 0,
+  resource_type text NOT NULL CHECK (resource_type IN ('file', 'link')),
+  external_url text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Recently Accessed Resources per User
+CREATE TABLE IF NOT EXISTS public.recent_access (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  resource_id uuid NOT NULL REFERENCES public.resources(id) ON DELETE CASCADE,
+  accessed_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, resource_id)
+);
+
+-- Friend Requests
+CREATE TABLE IF NOT EXISTS public.friend_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  receiver_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (sender_id <> receiver_id),
+  UNIQUE (sender_id, receiver_id)
+);
+
+-- Friendships (normalized: user_one_id < user_two_id)
+CREATE TABLE IF NOT EXISTS public.friendships (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_one_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_two_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (user_one_id < user_two_id),
+  UNIQUE (user_one_id, user_two_id)
+);
+
+-- Notifications
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  actor_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  type text NOT NULL,
+  title text NOT NULL,
+  message text NOT NULL,
+  link text,
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ============================================================================
+-- 2. INDEXES FOR PERFORMANCE
+-- ============================================================================
+CREATE INDEX IF NOT EXISTS idx_profiles_username ON public.profiles(lower(username));
+CREATE INDEX IF NOT EXISTS idx_spaces_owner_id ON public.spaces(owner_id);
+CREATE INDEX IF NOT EXISTS idx_spaces_code ON public.spaces(space_code);
+CREATE INDEX IF NOT EXISTS idx_space_members_space_id ON public.space_members(space_id);
+CREATE INDEX IF NOT EXISTS idx_space_members_user_id ON public.space_members(user_id);
+CREATE INDEX IF NOT EXISTS idx_subjects_owner_id ON public.subjects(owner_id);
+CREATE INDEX IF NOT EXISTS idx_subject_shares_subject ON public.subject_space_shares(subject_id);
+CREATE INDEX IF NOT EXISTS idx_subject_shares_space ON public.subject_space_shares(space_id);
+CREATE INDEX IF NOT EXISTS idx_folders_subject_parent ON public.folders(subject_id, parent_folder_id);
+CREATE INDEX IF NOT EXISTS idx_resources_subject_folder ON public.resources(subject_id, folder_id);
+CREATE INDEX IF NOT EXISTS idx_resources_owner_id ON public.resources(owner_id);
+CREATE INDEX IF NOT EXISTS idx_recent_access_user ON public.recent_access(user_id, accessed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_receiver ON public.friend_requests(receiver_id, status);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_sender ON public.friend_requests(sender_id, status);
+CREATE INDEX IF NOT EXISTS idx_friendships_users ON public.friendships(user_one_id, user_two_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications(user_id, is_read, created_at DESC);
+
+-- ============================================================================
+-- 3. SECURITY DEFINER HELPER FUNCTIONS (prevent RLS infinite recursion)
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.is_space_member(p_space_id uuid, p_user_id uuid DEFAULT auth.uid())
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.space_members
+    WHERE space_id = p_space_id AND user_id = p_user_id
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_space_owner(p_space_id uuid, p_user_id uuid DEFAULT auth.uid())
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.spaces
+    WHERE id = p_space_id AND owner_id = p_user_id
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_subject_owner(p_subject_id uuid, p_user_id uuid DEFAULT auth.uid())
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.subjects
+    WHERE id = p_subject_id AND owner_id = p_user_id
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_access_subject(p_subject_id uuid, p_user_id uuid DEFAULT auth.uid())
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.subjects s
+    WHERE s.id = p_subject_id AND s.owner_id = p_user_id
+  ) OR EXISTS (
+    SELECT 1 FROM public.subject_space_shares sss
+    JOIN public.space_members sm ON sm.space_id = sss.space_id
+    WHERE sss.subject_id = p_subject_id AND sm.user_id = p_user_id
+  );
+$$;
+
+-- ============================================================================
+-- 4. RPC FUNCTIONS FOR ATOMIC & PRIVILEGED OPERATIONS
+-- ============================================================================
+
+-- Check username availability during signup/profile update
+CREATE OR REPLACE FUNCTION public.check_username_available(p_username text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE lower(username) = lower(trim(p_username))
+  );
+$$;
+
+-- Join a Space by Space Code (validates code, prevents duplicates, notifies owner)
+CREATE OR REPLACE FUNCTION public.join_space_by_code(p_space_code text)
+RETURNS public.spaces
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space public.spaces;
+  v_joiner_nickname text;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT * INTO v_space
+  FROM public.spaces
+  WHERE upper(space_code) = upper(trim(p_space_code));
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Space not found. Please verify the Space ID.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.space_members
+    WHERE space_id = v_space.id AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'You are already a member of this Space.';
+  END IF;
+
+  INSERT INTO public.space_members (space_id, user_id, role)
+  VALUES (v_space.id, v_user_id, 'member');
+
+  SELECT nickname INTO v_joiner_nickname FROM public.profiles WHERE id = v_user_id;
+
+  IF v_space.owner_id <> v_user_id THEN
+    INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+    VALUES (
+      v_space.owner_id,
+      v_user_id,
+      'space_member_joined',
+      'New Space Member',
+      coalesce(v_joiner_nickname, 'A student') || ' joined ' || v_space.name,
+      '/space/' || v_space.id
+    );
+  END IF;
+
+  RETURN v_space;
+END;
+$$;
+
+-- Transfer Space ownership to another member
+CREATE OR REPLACE FUNCTION public.transfer_space_ownership(p_space_id uuid, p_new_owner_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space_name text;
+  v_actor_nickname text;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT name INTO v_space_name
+  FROM public.spaces
+  WHERE id = p_space_id AND owner_id = v_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Only the current Space owner can transfer ownership.';
+  END IF;
+
+  IF p_new_owner_id = v_user_id THEN
+    RAISE EXCEPTION 'You are already the owner.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.space_members
+    WHERE space_id = p_space_id AND user_id = p_new_owner_id
+  ) THEN
+    RAISE EXCEPTION 'Target user must be a member of the Space.';
+  END IF;
+
+  UPDATE public.spaces SET owner_id = p_new_owner_id, updated_at = now() WHERE id = p_space_id;
+  UPDATE public.space_members SET role = 'member' WHERE space_id = p_space_id AND user_id = v_user_id;
+  UPDATE public.space_members SET role = 'owner' WHERE space_id = p_space_id AND user_id = p_new_owner_id;
+
+  SELECT nickname INTO v_actor_nickname FROM public.profiles WHERE id = v_user_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    p_new_owner_id,
+    v_user_id,
+    'ownership_transfer',
+    'Space Ownership Transferred',
+    coalesce(v_actor_nickname, 'The owner') || ' transferred ownership of ' || v_space_name || ' to you.',
+    '/space/' || p_space_id
+  );
+END;
+$$;
+
+-- Accept a Friend Request atomically
+CREATE OR REPLACE FUNCTION public.accept_friend_request(p_request_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_req public.friend_requests;
+  v_receiver_nickname text;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT * INTO v_req
+  FROM public.friend_requests
+  WHERE id = p_request_id AND receiver_id = v_user_id AND status = 'pending';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Friend request not found or already handled.';
+  END IF;
+
+  UPDATE public.friend_requests
+  SET status = 'accepted', updated_at = now()
+  WHERE id = p_request_id;
+
+  INSERT INTO public.friendships (user_one_id, user_two_id)
+  VALUES (LEAST(v_req.sender_id, v_req.receiver_id), GREATEST(v_req.sender_id, v_req.receiver_id))
+  ON CONFLICT DO NOTHING;
+
+  SELECT nickname INTO v_receiver_nickname FROM public.profiles WHERE id = v_user_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    v_req.sender_id,
+    v_user_id,
+    'friend_accepted',
+    'Friend Request Accepted',
+    coalesce(v_receiver_nickname, 'A student') || ' accepted your friend request.',
+    '/friends'
+  );
+END;
+$$;
+
+-- Remove a Friendship (both directions)
+CREATE OR REPLACE FUNCTION public.remove_friendship(p_friend_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  DELETE FROM public.friendships
+  WHERE user_one_id = LEAST(v_user_id, p_friend_id)
+    AND user_two_id = GREATEST(v_user_id, p_friend_id);
+
+  DELETE FROM public.friend_requests
+  WHERE (sender_id = v_user_id AND receiver_id = p_friend_id)
+     OR (sender_id = p_friend_id AND receiver_id = v_user_id);
+END;
+$$;
+
+-- ============================================================================
+-- 5. TRIGGERS
+-- ============================================================================
+
+-- Auto-create profile when a new auth user signs up
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_username text;
+  v_nickname text;
+BEGIN
+  v_username := coalesce(
+    nullif(trim(NEW.raw_user_meta_data->>'username'), ''),
+    'student_' || substr(replace(NEW.id::text, '-', ''), 1, 8)
+  );
+  v_nickname := coalesce(
+    nullif(trim(NEW.raw_user_meta_data->>'nickname'), ''),
+    v_username
+  );
+
+  INSERT INTO public.profiles (id, username, nickname)
+  VALUES (NEW.id, lower(v_username), v_nickname)
+  ON CONFLICT (id) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Auto-add Space owner to space_members on Space creation
+CREATE OR REPLACE FUNCTION public.handle_new_space()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.space_members (space_id, user_id, role)
+  VALUES (NEW.id, NEW.owner_id, 'owner')
+  ON CONFLICT (space_id, user_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_space_created ON public.spaces;
+CREATE TRIGGER on_space_created
+  AFTER INSERT ON public.spaces
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_space();
+
+-- Auto-update updated_at timestamp
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_profiles_updated ON public.profiles;
+CREATE TRIGGER trg_profiles_updated BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_spaces_updated ON public.spaces;
+CREATE TRIGGER trg_spaces_updated BEFORE UPDATE ON public.spaces FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_subjects_updated ON public.subjects;
+CREATE TRIGGER trg_subjects_updated BEFORE UPDATE ON public.subjects FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_folders_updated ON public.folders;
+CREATE TRIGGER trg_folders_updated BEFORE UPDATE ON public.folders FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_resources_updated ON public.resources;
+CREATE TRIGGER trg_resources_updated BEFORE UPDATE ON public.resources FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- 6. ROW LEVEL SECURITY (RLS) POLICIES
+-- ============================================================================
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.spaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.space_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subjects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subject_space_shares ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.folders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.resources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.recent_access ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.friend_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.friendships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+-- PROFILES
+CREATE POLICY "Profiles are viewable by authenticated users"
+  ON public.profiles FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Users can update own profile"
+  ON public.profiles FOR UPDATE TO authenticated
+  USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+
+CREATE POLICY "Users can insert own profile"
+  ON public.profiles FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = id);
+
+-- SPACES
+CREATE POLICY "Members can view their spaces"
+  ON public.spaces FOR SELECT TO authenticated
+  USING (owner_id = auth.uid() OR public.is_space_member(id, auth.uid()));
+
+CREATE POLICY "Authenticated users can create spaces"
+  ON public.spaces FOR INSERT TO authenticated
+  WITH CHECK (owner_id = auth.uid());
+
+CREATE POLICY "Space owners can update their spaces"
+  ON public.spaces FOR UPDATE TO authenticated
+  USING (owner_id = auth.uid()) WITH CHECK (owner_id = auth.uid());
+
+CREATE POLICY "Space owners can delete their spaces"
+  ON public.spaces FOR DELETE TO authenticated
+  USING (owner_id = auth.uid());
+
+-- SPACE MEMBERS
+CREATE POLICY "Members can view fellow space members"
+  ON public.space_members FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Space owners can remove members or users can leave"
+  ON public.space_members FOR DELETE TO authenticated
+  USING (
+    (user_id = auth.uid() AND role <> 'owner')
+    OR public.is_space_owner(space_id, auth.uid())
+  );
+
+-- SUBJECTS
+CREATE POLICY "Users can view own or space-shared subjects"
+  ON public.subjects FOR SELECT TO authenticated
+  USING (public.can_access_subject(id, auth.uid()));
+
+CREATE POLICY "Users can create own subjects"
+  ON public.subjects FOR INSERT TO authenticated
+  WITH CHECK (owner_id = auth.uid());
+
+CREATE POLICY "Users can update own subjects"
+  ON public.subjects FOR UPDATE TO authenticated
+  USING (owner_id = auth.uid()) WITH CHECK (owner_id = auth.uid());
+
+CREATE POLICY "Users can delete own subjects"
+  ON public.subjects FOR DELETE TO authenticated
+  USING (owner_id = auth.uid());
+
+-- SUBJECT SPACE SHARES
+CREATE POLICY "Members can view shares for accessible subjects or spaces"
+  ON public.subject_space_shares FOR SELECT TO authenticated
+  USING (
+    public.is_subject_owner(subject_id, auth.uid())
+    OR public.is_space_member(space_id, auth.uid())
+  );
+
+CREATE POLICY "Subject owners can share to spaces they belong to"
+  ON public.subject_space_shares FOR INSERT TO authenticated
+  WITH CHECK (
+    shared_by = auth.uid()
+    AND public.is_subject_owner(subject_id, auth.uid())
+    AND public.is_space_member(space_id, auth.uid())
+  );
+
+CREATE POLICY "Subject owners can unshare subjects"
+  ON public.subject_space_shares FOR DELETE TO authenticated
+  USING (public.is_subject_owner(subject_id, auth.uid()));
+
+-- FOLDERS
+CREATE POLICY "Users can view folders of accessible subjects"
+  ON public.folders FOR SELECT TO authenticated
+  USING (public.can_access_subject(subject_id, auth.uid()));
+
+CREATE POLICY "Subject owners can create folders"
+  ON public.folders FOR INSERT TO authenticated
+  WITH CHECK (
+    created_by = auth.uid()
+    AND public.is_subject_owner(subject_id, auth.uid())
+  );
+
+CREATE POLICY "Subject owners can update folders"
+  ON public.folders FOR UPDATE TO authenticated
+  USING (public.is_subject_owner(subject_id, auth.uid()))
+  WITH CHECK (public.is_subject_owner(subject_id, auth.uid()));
+
+CREATE POLICY "Subject owners can delete folders"
+  ON public.folders FOR DELETE TO authenticated
+  USING (public.is_subject_owner(subject_id, auth.uid()));
+
+-- RESOURCES
+CREATE POLICY "Users can view resources of accessible subjects"
+  ON public.resources FOR SELECT TO authenticated
+  USING (public.can_access_subject(subject_id, auth.uid()));
+
+CREATE POLICY "Subject owners can create resources"
+  ON public.resources FOR INSERT TO authenticated
+  WITH CHECK (
+    owner_id = auth.uid()
+    AND public.is_subject_owner(subject_id, auth.uid())
+  );
+
+CREATE POLICY "Resource owners can update own resources"
+  ON public.resources FOR UPDATE TO authenticated
+  USING (owner_id = auth.uid() AND public.is_subject_owner(subject_id, auth.uid()))
+  WITH CHECK (owner_id = auth.uid() AND public.is_subject_owner(subject_id, auth.uid()));
+
+CREATE POLICY "Resource owners can delete own resources"
+  ON public.resources FOR DELETE TO authenticated
+  USING (owner_id = auth.uid());
+
+-- RECENT ACCESS
+CREATE POLICY "Users manage own recent access"
+  ON public.recent_access FOR ALL TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+-- FRIEND REQUESTS
+CREATE POLICY "Users can view own sent or received friend requests"
+  ON public.friend_requests FOR SELECT TO authenticated
+  USING (sender_id = auth.uid() OR receiver_id = auth.uid());
+
+CREATE POLICY "Users can send friend requests"
+  ON public.friend_requests FOR INSERT TO authenticated
+  WITH CHECK (sender_id = auth.uid() AND receiver_id <> auth.uid());
+
+CREATE POLICY "Receivers can update friend requests"
+  ON public.friend_requests FOR UPDATE TO authenticated
+  USING (receiver_id = auth.uid() OR sender_id = auth.uid());
+
+CREATE POLICY "Users can delete own friend requests"
+  ON public.friend_requests FOR DELETE TO authenticated
+  USING (sender_id = auth.uid() OR receiver_id = auth.uid());
+
+-- FRIENDSHIPS
+CREATE POLICY "Users can view own friendships"
+  ON public.friendships FOR SELECT TO authenticated
+  USING (user_one_id = auth.uid() OR user_two_id = auth.uid());
+
+-- NOTIFICATIONS
+CREATE POLICY "Users can view own notifications"
+  ON public.notifications FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "Authenticated users can send notifications"
+  ON public.notifications FOR INSERT TO authenticated
+  WITH CHECK (actor_id = auth.uid() OR actor_id IS NULL);
+
+CREATE POLICY "Users can update own notifications"
+  ON public.notifications FOR UPDATE TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "Users can delete own notifications"
+  ON public.notifications FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- ============================================================================
+-- 7. STORAGE BUCKETS AND POLICIES
+-- ============================================================================
+
+-- Create private bucket for study resources (PDFs, docs, slides, etc.)
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('study-resources', 'study-resources', false, 52428800) -- 50MB limit
+ON CONFLICT (id) DO NOTHING;
+
+-- Create public bucket for avatars and custom subject/space banners
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('public-media', 'public-media', true, 10485760) -- 10MB limit
+ON CONFLICT (id) DO NOTHING;
+
+-- Storage RLS for PRIVATE 'study-resources' bucket
+-- Path format: {owner_id}/{subject_id}/{filename}
+CREATE POLICY "Study resources: owner or authorized space member can read"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'study-resources'
+    AND (
+      auth.uid()::text = (storage.foldername(name))[1]
+      OR public.can_access_subject(((storage.foldername(name))[2])::uuid, auth.uid())
+    )
+  );
+
+CREATE POLICY "Study resources: owner can upload to own folder"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'study-resources'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Study resources: owner can update own files"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'study-resources'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Study resources: owner can delete own files"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'study-resources'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+-- Storage RLS for 'public-media' bucket (avatars & banners)
+CREATE POLICY "Public media: anyone can view"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'public-media');
+
+CREATE POLICY "Public media: authenticated users upload to own folder"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'public-media'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Public media: owner can update own media"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'public-media'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Public media: owner can delete own media"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'public-media'
+    AND auth.uid()::text = (storage.foldername(name))[1]
+  );
