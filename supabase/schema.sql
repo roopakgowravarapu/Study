@@ -136,6 +136,31 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Space Common Folders (shared upload area inside a Space visible to all current & future members)
+CREATE TABLE IF NOT EXISTS public.space_common_folders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  parent_folder_id uuid REFERENCES public.space_common_folders(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
+  created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Space Common Resources (files & links uploaded to a Space's common folder)
+CREATE TABLE IF NOT EXISTS public.space_common_resources (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  folder_id uuid REFERENCES public.space_common_folders(id) ON DELETE CASCADE,
+  uploaded_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  file_name text NOT NULL CHECK (char_length(file_name) >= 1 AND char_length(file_name) <= 255),
+  storage_path text,
+  mime_type text,
+  file_size bigint DEFAULT 0,
+  resource_type text NOT NULL CHECK (resource_type IN ('file', 'link')),
+  external_url text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- ============================================================================
 -- 2. INDEXES FOR PERFORMANCE
 -- ============================================================================
@@ -155,6 +180,8 @@ CREATE INDEX IF NOT EXISTS idx_friend_requests_receiver ON public.friend_request
 CREATE INDEX IF NOT EXISTS idx_friend_requests_sender ON public.friend_requests(sender_id, status);
 CREATE INDEX IF NOT EXISTS idx_friendships_users ON public.friendships(user_one_id, user_two_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_space_common_folders_space ON public.space_common_folders(space_id, parent_folder_id);
+CREATE INDEX IF NOT EXISTS idx_space_common_resources_space ON public.space_common_resources(space_id, folder_id);
 
 -- ============================================================================
 -- 3. SECURITY DEFINER HELPER FUNCTIONS (prevent RLS infinite recursion)
@@ -673,6 +700,53 @@ CREATE POLICY "Users can delete own notifications"
   ON public.notifications FOR DELETE TO authenticated
   USING (user_id = auth.uid());
 
+-- SPACE COMMON FOLDERS
+ALTER TABLE public.space_common_folders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Space members can view common folders"
+  ON public.space_common_folders FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Space members can create common folders"
+  ON public.space_common_folders FOR INSERT TO authenticated
+  WITH CHECK (created_by = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Creator or space owner can update common folders"
+  ON public.space_common_folders FOR UPDATE TO authenticated
+  USING (
+    public.is_space_member(space_id, auth.uid())
+    AND (created_by = auth.uid() OR public.is_space_owner(space_id, auth.uid()))
+  );
+
+CREATE POLICY "Creator or space owner can delete common folders"
+  ON public.space_common_folders FOR DELETE TO authenticated
+  USING (
+    public.is_space_member(space_id, auth.uid())
+    AND (created_by = auth.uid() OR public.is_space_owner(space_id, auth.uid()))
+  );
+
+-- SPACE COMMON RESOURCES
+ALTER TABLE public.space_common_resources ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Space members can view common resources"
+  ON public.space_common_resources FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Space members can upload common resources"
+  ON public.space_common_resources FOR INSERT TO authenticated
+  WITH CHECK (uploaded_by = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Uploader can update own common resources"
+  ON public.space_common_resources FOR UPDATE TO authenticated
+  USING (uploaded_by = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Uploader or space owner can delete common resources"
+  ON public.space_common_resources FOR DELETE TO authenticated
+  USING (
+    public.is_space_member(space_id, auth.uid())
+    AND (uploaded_by = auth.uid() OR public.is_space_owner(space_id, auth.uid()))
+  );
+
 -- ============================================================================
 -- 7. STORAGE BUCKETS AND POLICIES
 -- ============================================================================
@@ -688,14 +762,44 @@ VALUES ('public-media', 'public-media', true, 10485760) -- 10MB limit
 ON CONFLICT (id) DO NOTHING;
 
 -- Storage RLS for PRIVATE 'study-resources' bucket
--- Path format: {owner_id}/{subject_id}/{filename}
+-- Personal subject path format: {owner_id}/{subject_id}/{filename}
+-- Space common path format: space-common/{space_id}/{uploader_id}/{filename}
 CREATE POLICY "Study resources: owner or authorized space member can read"
   ON storage.objects FOR SELECT TO authenticated
   USING (
     bucket_id = 'study-resources'
+    AND (storage.foldername(name))[1] <> 'space-common'
     AND (
       auth.uid()::text = (storage.foldername(name))[1]
       OR public.can_access_subject(((storage.foldername(name))[2])::uuid, auth.uid())
+    )
+  );
+
+CREATE POLICY "Space common resources: members can read"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'study-resources'
+    AND (storage.foldername(name))[1] = 'space-common'
+    AND public.is_space_member(((storage.foldername(name))[2])::uuid, auth.uid())
+  );
+
+CREATE POLICY "Space common resources: members can upload"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'study-resources'
+    AND (storage.foldername(name))[1] = 'space-common'
+    AND public.is_space_member(((storage.foldername(name))[2])::uuid, auth.uid())
+    AND auth.uid()::text = (storage.foldername(name))[3]
+  );
+
+CREATE POLICY "Space common resources: uploader or space owner can delete"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'study-resources'
+    AND (storage.foldername(name))[1] = 'space-common'
+    AND (
+      auth.uid()::text = (storage.foldername(name))[3]
+      OR public.is_space_owner(((storage.foldername(name))[2])::uuid, auth.uid())
     )
   );
 

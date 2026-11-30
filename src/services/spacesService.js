@@ -202,3 +202,223 @@ export async function deleteSpace(spaceId) {
   const { error } = await supabase.from('spaces').delete().eq('id', spaceId);
   if (error) throw error;
 }
+
+// ============================================================================
+// SPACE COMMON RESOURCES (Shared upload area visible to all & future members)
+// ============================================================================
+
+export async function getSpaceCommonFolders(spaceId) {
+  const { data, error } = await supabase
+    .from('space_common_folders')
+    .select('*')
+    .eq('space_id', spaceId)
+    .order('name', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createSpaceCommonFolder({ spaceId, parentFolderId, name, userId }) {
+  const { data, error } = await supabase
+    .from('space_common_folders')
+    .insert({
+      space_id: spaceId,
+      parent_folder_id: parentFolderId || null,
+      name: name.trim(),
+      created_by: userId,
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function renameSpaceCommonFolder(folderId, name) {
+  const { data, error } = await supabase
+    .from('space_common_folders')
+    .update({ name: name.trim() })
+    .eq('id', folderId)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteSpaceCommonFolder(folderId, spaceId) {
+  const { data: allFolders } = await supabase
+    .from('space_common_folders')
+    .select('id, parent_folder_id')
+    .eq('space_id', spaceId);
+
+  const toDelete = new Set([folderId]);
+  let added = true;
+  while (added && allFolders) {
+    added = false;
+    for (const f of allFolders) {
+      if (f.parent_folder_id && toDelete.has(f.parent_folder_id) && !toDelete.has(f.id)) {
+        toDelete.add(f.id);
+        added = true;
+      }
+    }
+  }
+
+  const folderIds = Array.from(toDelete);
+  const { data: files } = await supabase
+    .from('space_common_resources')
+    .select('storage_path')
+    .in('folder_id', folderIds)
+    .not('storage_path', 'is', null);
+
+  if (files && files.length > 0) {
+    const paths = files.map((f) => f.storage_path).filter(Boolean);
+    if (paths.length > 0) {
+      await supabase.storage.from('study-resources').remove(paths);
+    }
+  }
+
+  const { error } = await supabase.from('space_common_folders').delete().eq('id', folderId);
+  if (error) throw error;
+}
+
+export async function getSpaceCommonResources(spaceId) {
+  const { data, error } = await supabase
+    .from('space_common_resources')
+    .select(
+      `
+      *,
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .eq('space_id', spaceId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function uploadSpaceCommonFile({ file, userId, spaceId, folderId }) {
+  if (!file) throw new Error('No file selected.');
+  if (file.size > 50 * 1024 * 1024) {
+    throw new Error('File exceeds the 50 MB upload limit.');
+  }
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const uniquePrefix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const storagePath = `space-common/${spaceId}/${userId}/${uniquePrefix}_${safeName}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('study-resources')
+    .upload(storagePath, file, {
+      contentType: file.type || 'application/octet-stream',
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data, error: dbError } = await supabase
+    .from('space_common_resources')
+    .insert({
+      space_id: spaceId,
+      folder_id: folderId || null,
+      uploaded_by: userId,
+      file_name: file.name,
+      storage_path: storagePath,
+      mime_type: file.type || 'application/octet-stream',
+      file_size: file.size,
+      resource_type: 'file',
+      external_url: null,
+    })
+    .select(
+      `
+      *,
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .single();
+
+  if (dbError) {
+    await supabase.storage.from('study-resources').remove([storagePath]);
+    throw dbError;
+  }
+
+  return data;
+}
+
+export async function addSpaceCommonLink({ title, url, userId, spaceId, folderId }) {
+  let cleanUrl = url.trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    cleanUrl = `https://${cleanUrl}`;
+  }
+
+  const { data, error } = await supabase
+    .from('space_common_resources')
+    .insert({
+      space_id: spaceId,
+      folder_id: folderId || null,
+      uploaded_by: userId,
+      file_name: title.trim(),
+      storage_path: null,
+      mime_type: 'text/uri-list',
+      file_size: 0,
+      resource_type: 'link',
+      external_url: cleanUrl,
+    })
+    .select(
+      `
+      *,
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function renameSpaceCommonResource(resourceId, newName) {
+  const { data, error } = await supabase
+    .from('space_common_resources')
+    .update({ file_name: newName.trim() })
+    .eq('id', resourceId)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteSpaceCommonResource(resource) {
+  if (resource.storage_path) {
+    await supabase.storage.from('study-resources').remove([resource.storage_path]);
+  }
+  const { error } = await supabase.from('space_common_resources').delete().eq('id', resource.id);
+  if (error) throw error;
+}
+
+export async function getSpaceCommonPreviewUrl(resource) {
+  if (resource.resource_type === 'link') {
+    return resource.external_url;
+  }
+  const { data, error } = await supabase.storage
+    .from('study-resources')
+    .createSignedUrl(resource.storage_path, 300);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+export async function downloadSpaceCommonResource(resource) {
+  const { data, error } = await supabase.storage
+    .from('study-resources')
+    .createSignedUrl(resource.storage_path, 120, {
+      download: resource.file_name,
+    });
+  if (error) throw error;
+  const link = document.createElement('a');
+  link.href = data.signedUrl;
+  link.download = resource.file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}

@@ -13,12 +13,14 @@ import {
   Share2,
   ShieldAlert,
   Trash2,
+  FolderOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
 import BannerPicker from '../components/BannerPicker';
+import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
 import { getBannerUrl } from '../utils/banners';
 import {
   getSpaceDetails,
@@ -39,6 +41,7 @@ export default function SpacePage() {
   const [space, setSpace] = useState(null);
   const [members, setMembers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('members'); // 'members' | 'common'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -300,118 +303,145 @@ export default function SpacePage() {
         </div>
       </div>
 
-      {/* Members Header & Search */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
-            Members ({filteredMembers.length})
-          </h2>
-          <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-            Click any member to browse their shared subject library.
-          </p>
-        </div>
-
-        <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
-          <Search
-            size={15}
-            style={{
-              position: 'absolute',
-              left: 11,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-            }}
-          />
-          <input
-            type="search"
-            className="form-input"
-            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
-            placeholder="Search members..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
+      {/* Space Section Tabs */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'members' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('members')}
+        >
+          <Users size={15} /> Member Libraries ({members.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'common' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('common')}
+        >
+          <FolderOpen size={15} /> Common Resources
+        </button>
       </div>
 
-      {/* Member Cards Grid */}
-      <div className="member-grid">
-        {filteredMembers.map((m) => {
-          const prof = m.profile || {};
-          const displayName = prof.nickname || prof.username || 'Student';
-          const isMe = m.user_id === user.id;
+      {activeTab === 'common' ? (
+        <SpaceCommonExplorer spaceId={space.id} isSpaceOwner={isOwner} />
+      ) : (
+        <>
+          {/* Members Header & Search */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+              marginBottom: 16,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
+                Members ({filteredMembers.length})
+              </h2>
+              <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+                Click any member to browse their shared subject library.
+              </p>
+            </div>
 
-          return (
-            <div key={m.id} className="member-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <Avatar src={prof.avatar_url} name={displayName} size={46} />
-                <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
+              <Search
+                size={15}
+                style={{
+                  position: 'absolute',
+                  left: 11,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                type="search"
+                className="form-input"
+                style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
+                placeholder="Search members..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Member Cards Grid */}
+          <div className="member-grid">
+            {filteredMembers.map((m) => {
+              const prof = m.profile || {};
+              const displayName = prof.nickname || prof.username || 'Student';
+              const isMe = m.user_id === user.id;
+
+              return (
+                <div key={m.id} className="member-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <Avatar src={prof.avatar_url} name={displayName} size={46} />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          fontSize: 15,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {displayName}{' '}
+                        {isMe && (
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(You)</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        @{prof.username}
+                      </div>
+                    </div>
+                    {m.role === 'owner' && <span className="badge badge-accent">Owner</span>}
+                  </div>
+
                   <div
                     style={{
-                      fontWeight: 600,
-                      fontSize: 15,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 13,
+                      color: 'var(--text-secondary)',
                     }}
                   >
-                    {displayName} {isMe && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(You)</span>}
+                    <BookOpen size={14} />
+                    <span>
+                      {m.shared_subject_count} shared{' '}
+                      {m.shared_subject_count === 1 ? 'subject' : 'subjects'}
+                    </span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    @{prof.username}
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
+                    <Link
+                      to={`/space/${space.id}/member/${m.user_id}`}
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1 }}
+                    >
+                      <Users size={14} /> View Resources
+                    </Link>
+
+                    {isOwner && !isMe && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        title="Remove member"
+                        onClick={() => handleRemoveMember(m)}
+                      >
+                        <UserMinus size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                {m.role === 'owner' && <span className="badge badge-accent">Owner</span>}
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 13,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <BookOpen size={14} />
-                <span>
-                  {m.shared_subject_count} shared{' '}
-                  {m.shared_subject_count === 1 ? 'subject' : 'subjects'}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
-                <Link
-                  to={`/space/${space.id}/member/${m.user_id}`}
-                  className="btn btn-primary btn-sm"
-                  style={{ flex: 1 }}
-                >
-                  <Users size={14} /> View Resources
-                </Link>
-
-                {isOwner && !isMe && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-outline btn-sm"
-                    title="Remove member"
-                    onClick={() => handleRemoveMember(m)}
-                  >
-                    <UserMinus size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {/* Space Settings Modal (Owner) */}
       <Modal
