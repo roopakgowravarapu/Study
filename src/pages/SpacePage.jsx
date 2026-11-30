@@ -457,6 +457,7 @@ export default function SpacePage() {
       ) : activeTab === 'chat' ? (
         <SpaceChat
           spaceId={space.id}
+          spaceName={space.name}
           isSpaceOwner={isOwner}
           chatEnabled={space.chat_enabled !== false}
           onRead={() => setUnreadChatCount(0)}

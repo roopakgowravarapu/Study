@@ -475,7 +475,14 @@ export async function getSpaceMessages(spaceId) {
   return data || [];
 }
 
-export async function sendSpaceMessage({ spaceId, senderId, content }) {
+export async function sendSpaceMessage({
+  spaceId,
+  senderId,
+  senderNickname,
+  spaceName,
+  content,
+  members = [],
+}) {
   const { data, error } = await supabase
     .from('space_messages')
     .insert({
@@ -486,12 +493,42 @@ export async function sendSpaceMessage({ spaceId, senderId, content }) {
     .select(
       `
       *,
-      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url)
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .single();
 
   if (error) throw error;
+
+  // Send notifications for @all or @username mentions (best-effort)
+  const mentionMatches = Array.from(content.matchAll(/@([a-zA-Z0-9_]+)/g)).map((m) =>
+    m[1].toLowerCase()
+  );
+
+  if (mentionMatches.length > 0 && members.length > 0) {
+    const hasAll = mentionMatches.includes('all');
+    const targets = hasAll
+      ? members.filter((m) => m.user_id !== senderId)
+      : members.filter(
+          (m) =>
+            m.user_id !== senderId &&
+            mentionMatches.includes((m.profile?.username || '').toLowerCase())
+        );
+
+    const uniqueTargetIds = Array.from(new Set(targets.map((m) => m.user_id)));
+    if (uniqueTargetIds.length > 0) {
+      const notifications = uniqueTargetIds.map((uid) => ({
+        user_id: uid,
+        actor_id: senderId,
+        type: 'chat_mention',
+        title: hasAll ? `Mentioned @all in ${spaceName || 'Space'}` : `Mentioned you in ${spaceName || 'Space'}`,
+        message: `${senderNickname || 'A member'}: ${content.trim().slice(0, 120)}`,
+        link: `/space/${spaceId}`,
+      }));
+      await supabase.from('notifications').insert(notifications);
+    }
+  }
+
   return data;
 }
 

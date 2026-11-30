@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Trash2, MessageSquare } from 'lucide-react';
+import { Send, Trash2, MessageSquare, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
@@ -7,22 +7,26 @@ import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
 import {
   getSpaceMessages,
+  getSpaceMembers,
   sendSpaceMessage,
   deleteSpaceMessage,
   markSpaceChatRead,
 } from '../services/spacesService';
 import { isHostUser } from '../services/hostService';
 
-export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, onRead }) {
-  const { user } = useAuth();
+export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnabled = true, onRead }) {
+  const { user, profile } = useAuth();
   const { toast } = useToast();
 
   const [messages, setMessages] = useState([]);
+  const [members, setMembers] = useState([]);
   const [spaceVerifiedIds, setSpaceVerifiedIds] = useState(new Set());
   const [text, setText] = useState('');
+  const [mentionQuery, setMentionQuery] = useState(null); // string after '@' or null
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
+  const inputRef = useRef(null);
 
   const scrollToBottom = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -30,16 +34,15 @@ export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, o
 
   const loadMessages = useCallback(async () => {
     try {
-      const [data, membersRes] = await Promise.all([
+      const [data, spaceMembers] = await Promise.all([
         getSpaceMessages(spaceId),
-        supabase
-          .from('space_members')
-          .select('user_id, is_verified')
-          .eq('space_id', spaceId)
-          .eq('is_verified', true),
+        getSpaceMembers(spaceId),
       ]);
       setMessages(data);
-      setSpaceVerifiedIds(new Set((membersRes.data || []).map((m) => m.user_id)));
+      setMembers(spaceMembers);
+      setSpaceVerifiedIds(
+        new Set(spaceMembers.filter((m) => m.is_verified).map((m) => m.user_id))
+      );
       await markSpaceChatRead(spaceId).catch(() => {});
       onRead?.();
     } catch (err) {
@@ -81,6 +84,66 @@ export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, o
     };
   }, [spaceId, loadMessages]);
 
+  const handleTextChange = (val) => {
+    setText(val);
+    const match = val.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+    setMentionQuery(match ? match[1].toLowerCase() : null);
+  };
+
+  const insertMention = (handle) => {
+    const updated = text.replace(/(?:^|\s)@([a-zA-Z0-9_]*)$/, (full) => {
+      const leadingSpace = full.startsWith(' ') ? ' ' : '';
+      return `${leadingSpace}@${handle} `;
+    });
+    setText(updated);
+    setMentionQuery(null);
+    inputRef.current?.focus();
+  };
+
+  const mentionSuggestions =
+    mentionQuery === null
+      ? []
+      : [
+          ...('all'.includes(mentionQuery)
+            ? [{ id: 'all', username: 'all', nickname: 'Everyone in this Space', isAll: true }]
+            : []),
+          ...members
+            .filter(
+              (m) =>
+                m.user_id !== user?.id &&
+                ((m.profile?.username || '').toLowerCase().includes(mentionQuery) ||
+                  (m.profile?.nickname || '').toLowerCase().includes(mentionQuery))
+            )
+            .map((m) => ({
+              id: m.user_id,
+              username: m.profile?.username,
+              nickname: m.profile?.nickname,
+              avatar_url: m.profile?.avatar_url,
+              globalVerified: m.profile?.is_verified,
+              spaceVerified: m.is_verified,
+            })),
+        ].slice(0, 6);
+
+  const renderMessageContent = (content) => {
+    const parts = content.split(/(@[a-zA-Z0-9_]+)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('@') && part.length > 1) {
+        return (
+          <span
+            key={idx}
+            style={{
+              color: 'var(--accent)',
+              fontWeight: 600,
+            }}
+          >
+            {part}
+          </span>
+        );
+      }
+      return part;
+    });
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
     const trimmed = text.trim();
@@ -91,10 +154,14 @@ export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, o
       const msg = await sendSpaceMessage({
         spaceId,
         senderId: user.id,
+        senderNickname: profile?.nickname || profile?.username,
+        spaceName,
         content: trimmed,
+        members,
       });
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       setText('');
+      setMentionQuery(null);
     } catch (err) {
       toast(err.message || 'Could not send message.', 'error');
     } finally {
@@ -154,7 +221,7 @@ export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, o
                     />
                     <span className="chat-sender-id">@{senderId}</span>
                   </div>
-                  <p className="chat-text">{msg.content}</p>
+                  <p className="chat-text">{renderMessageContent(msg.content)}</p>
                   <div className="chat-time">
                     <span>{formatTime(msg.created_at)}</span>
                     {canDelete && (
@@ -183,30 +250,83 @@ export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, o
       </div>
 
       {chatEnabled ? (
-        <form className="space-chat-input-bar" onSubmit={handleSend}>
-          <textarea
-            className="form-input"
-            rows={1}
-            placeholder="Type a message to the Space... (Enter to send)"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSend();
-              }
-            }}
-            style={{ resize: 'none', minHeight: 38, maxHeight: 110 }}
-          />
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={sending || !text.trim()}
-            style={{ height: 38 }}
-          >
-            <Send size={15} /> Send
-          </button>
-        </form>
+        <div style={{ position: 'relative' }}>
+          {mentionSuggestions.length > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: '100%',
+                left: 14,
+                right: 14,
+                maxWidth: 360,
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: 'var(--shadow-lg)',
+                padding: 4,
+                zIndex: 20,
+              }}
+            >
+              {mentionSuggestions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => insertMention(s.username)}
+                >
+                  {s.isAll ? (
+                    <Users size={16} color="var(--accent)" />
+                  ) : (
+                    <Avatar src={s.avatar_url} name={s.nickname} size={22} />
+                  )}
+                  <span style={{ fontWeight: 600 }}>@{s.username}</span>
+                  {!s.isAll && (
+                    <VerifiedBadge
+                      globalVerified={s.globalVerified}
+                      spaceVerified={s.spaceVerified}
+                      size={13}
+                    />
+                  )}
+                  <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 'auto' }}>
+                    {s.nickname}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form className="space-chat-input-bar" onSubmit={handleSend}>
+            <textarea
+              ref={inputRef}
+              className="form-input"
+              rows={1}
+              placeholder="Message the Space... Type @ to mention a member or @all"
+              value={text}
+              onChange={(e) => handleTextChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (mentionSuggestions.length > 0) {
+                    insertMention(mentionSuggestions[0].username);
+                  } else {
+                    handleSend();
+                  }
+                } else if (e.key === 'Escape') {
+                  setMentionQuery(null);
+                }
+              }}
+              style={{ resize: 'none', minHeight: 38, maxHeight: 110 }}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={sending || !text.trim()}
+              style={{ height: 38 }}
+            >
+              <Send size={15} /> Send
+            </button>
+          </form>
+        </div>
       ) : (
         <div
           className="space-chat-input-bar"
