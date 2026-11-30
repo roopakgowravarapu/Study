@@ -483,14 +483,7 @@ export async function getSpaceMessages(spaceId) {
   return data || [];
 }
 
-export async function sendSpaceMessage({
-  spaceId,
-  senderId,
-  senderNickname,
-  spaceName,
-  content,
-  members = [],
-}) {
+export async function sendSpaceMessage({ spaceId, senderId, content }) {
   const { data, error } = await supabase
     .from('space_messages')
     .insert({
@@ -507,37 +500,61 @@ export async function sendSpaceMessage({
     .single();
 
   if (error) throw error;
-
-  // Send notifications for @all or @username mentions (best-effort)
-  const mentionMatches = Array.from(content.matchAll(/@([a-zA-Z0-9_]+)/g)).map((m) =>
-    m[1].toLowerCase()
-  );
-
-  if (mentionMatches.length > 0 && members.length > 0) {
-    const hasAll = mentionMatches.includes('all');
-    const targets = hasAll
-      ? members.filter((m) => m.user_id !== senderId)
-      : members.filter(
-          (m) =>
-            m.user_id !== senderId &&
-            mentionMatches.includes((m.profile?.username || '').toLowerCase())
-        );
-
-    const uniqueTargetIds = Array.from(new Set(targets.map((m) => m.user_id)));
-    if (uniqueTargetIds.length > 0) {
-      const notifications = uniqueTargetIds.map((uid) => ({
-        user_id: uid,
-        actor_id: senderId,
-        type: 'chat_mention',
-        title: hasAll ? `Mentioned @all in ${spaceName || 'Space'}` : `Mentioned you in ${spaceName || 'Space'}`,
-        message: `${senderNickname || 'A member'}: ${content.trim().slice(0, 120)}`,
-        link: `/space/${spaceId}`,
-      }));
-      await supabase.from('notifications').insert(notifications);
-    }
-  }
-
   return data;
+}
+
+// ============================================================================
+// SEM EXAM COUNTDOWNS
+// ============================================================================
+
+export async function getSpaceExamCountdowns(spaceId) {
+  const { data, error } = await supabase
+    .from('space_exam_countdowns')
+    .select('*')
+    .eq('space_id', spaceId)
+    .order('exam_date', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getDashboardExamCountdowns() {
+  const { data, error } = await supabase
+    .from('space_exam_countdowns')
+    .select('*, space:spaces(id, name)')
+    .eq('show_on_dashboard', true)
+    .order('exam_date', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createSpaceExamCountdown({
+  spaceId,
+  createdBy,
+  examName,
+  examDate,
+  showOnDashboard,
+}) {
+  const { data, error } = await supabase
+    .from('space_exam_countdowns')
+    .insert({
+      space_id: spaceId,
+      created_by: createdBy,
+      exam_name: examName.trim(),
+      exam_date: examDate,
+      show_on_dashboard: Boolean(showOnDashboard),
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteSpaceExamCountdown(countdownId) {
+  const { error } = await supabase.from('space_exam_countdowns').delete().eq('id', countdownId);
+  if (error) throw error;
 }
 
 export async function deleteSpaceMessage(messageId) {

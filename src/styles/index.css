@@ -1216,3 +1216,91 @@ button {
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* ============================================================================
+   GIFs, BOTTOM-RIGHT CHAT POPUPS, AND EXAM COUNTDOWNS
+   ============================================================================ */
+.chat-gif {
+  max-width: 220px;
+  max-height: 180px;
+  border-radius: var(--radius-md);
+  display: block;
+  margin-top: 4px;
+}
+
+.chat-popup-stack {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 250;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  width: calc(100vw - 32px);
+}
+
+.chat-popup-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  animation: slideUpFade 0.2s ease-out;
+}
+
+@keyframes slideUpFade {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chat-popup-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-subtle);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.countdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.countdown-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-app);
+}
+
+.countdown-digits {
+  margin-top: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown-digits strong {
+  font-size: 18px;
+  color: var(--accent);
+}

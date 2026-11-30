@@ -200,6 +200,47 @@ CREATE TABLE IF NOT EXISTS public.direct_messages (
 
 CREATE INDEX IF NOT EXISTS idx_direct_messages_pair ON public.direct_messages(sender_id, receiver_id, created_at ASC);
 
+-- Semester Exam Countdowns inside Spaces (optionally shown on Dashboard too)
+CREATE TABLE IF NOT EXISTS public.space_exam_countdowns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  exam_name text NOT NULL CHECK (char_length(trim(exam_name)) >= 1 AND char_length(exam_name) <= 120),
+  exam_date timestamptz NOT NULL,
+  show_on_dashboard boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_space_exam_countdowns_space ON public.space_exam_countdowns(space_id, exam_date ASC);
+
+ALTER TABLE public.space_exam_countdowns ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Space members can view exam countdowns"
+  ON public.space_exam_countdowns FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()) OR public.is_host());
+
+CREATE POLICY "Space members can add exam countdowns"
+  ON public.space_exam_countdowns FOR INSERT TO authenticated
+  WITH CHECK (created_by = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Creator, space owner, or host can update exam countdowns"
+  ON public.space_exam_countdowns FOR UPDATE TO authenticated
+  USING (
+    created_by = auth.uid()
+    OR public.is_space_owner(space_id, auth.uid())
+    OR public.is_host()
+  );
+
+CREATE POLICY "Creator, space owner, or host can delete exam countdowns"
+  ON public.space_exam_countdowns FOR DELETE TO authenticated
+  USING (
+    created_by = auth.uid()
+    OR public.is_space_owner(space_id, auth.uid())
+    OR public.is_host()
+  );
+
+GRANT ALL PRIVILEGES ON TABLE public.space_exam_countdowns TO authenticated;
+
 -- Space Join Requests (requires Space owner or Host approval to join)
 CREATE TABLE IF NOT EXISTS public.space_join_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1558,18 +1599,6 @@ BEGIN
   INSERT INTO public.direct_messages (sender_id, receiver_id, content)
   VALUES (v_sender_id, p_receiver_id, trim(p_content))
   RETURNING * INTO v_msg;
-
-  SELECT nickname INTO v_sender_nickname FROM public.profiles WHERE id = v_sender_id;
-
-  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
-  VALUES (
-    p_receiver_id,
-    v_sender_id,
-    'direct_message',
-    'New Message from ' || coalesce(v_sender_nickname, 'a student'),
-    left(trim(p_content), 120),
-    '/friends'
-  );
 
   RETURN row_to_json(v_msg)::jsonb;
 END;

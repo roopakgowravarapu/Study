@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Trash2, MessageSquare, Users } from 'lucide-react';
+import { Send, Trash2, MessageSquare, Users, Image } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
+import GifPicker, { isGifMessage, getGifUrl } from './GifPicker';
 import {
   getSpaceMessages,
   getSpaceMembers,
@@ -23,6 +24,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
   const [spaceVerifiedIds, setSpaceVerifiedIds] = useState(new Set());
   const [text, setText] = useState('');
   const [mentionQuery, setMentionQuery] = useState(null); // string after '@' or null
+  const [gifOpen, setGifOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
@@ -144,9 +146,9 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
     });
   };
 
-  const handleSend = async (e) => {
+  const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();
-    const trimmed = text.trim();
+    const trimmed = (overrideContent ?? text).trim();
     if (!trimmed || sending) return;
 
     setSending(true);
@@ -154,14 +156,14 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
       const msg = await sendSpaceMessage({
         spaceId,
         senderId: user.id,
-        senderNickname: profile?.nickname || profile?.username,
-        spaceName,
         content: trimmed,
-        members,
       });
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      setText('');
-      setMentionQuery(null);
+      if (!overrideContent) {
+        setText('');
+        setMentionQuery(null);
+      }
+      setGifOpen(false);
     } catch (err) {
       toast(err.message || 'Could not send message.', 'error');
     } finally {
@@ -221,7 +223,11 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
                     />
                     <span className="chat-sender-id">@{senderId}</span>
                   </div>
-                  <p className="chat-text">{renderMessageContent(msg.content)}</p>
+                  {isGifMessage(msg.content) ? (
+                    <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />
+                  ) : (
+                    <p className="chat-text">{renderMessageContent(msg.content)}</p>
+                  )}
                   <div className="chat-time">
                     <span>{formatTime(msg.created_at)}</span>
                     {canDelete && (
@@ -295,7 +301,23 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
             </div>
           )}
 
+          {gifOpen && (
+            <GifPicker
+              onClose={() => setGifOpen(false)}
+              onSelectGif={(url) => handleSend(null, `[gif]${url}`)}
+            />
+          )}
+
           <form className="space-chat-input-bar" onSubmit={handleSend}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ height: 38 }}
+              onClick={() => setGifOpen((o) => !o)}
+              title="Send GIF"
+            >
+              <Image size={15} /> GIF
+            </button>
             <textarea
               ref={inputRef}
               className="form-input"

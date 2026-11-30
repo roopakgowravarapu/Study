@@ -16,6 +16,7 @@ import {
   FolderOpen,
   MessageSquare,
   UserPlus,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -25,6 +26,7 @@ import BannerPicker from '../components/BannerPicker';
 import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
 import SpaceChat from '../components/SpaceChat';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { ExamCountdownModal, ExamCountdownStrip } from '../components/ExamCountdown';
 import { getBannerUrl } from '../utils/banners';
 import {
   getSpaceDetails,
@@ -38,6 +40,8 @@ import {
   getSpaceJoinRequests,
   respondSpaceJoinRequest,
   ownerAddFriendToSpace,
+  getSpaceExamCountdowns,
+  deleteSpaceExamCountdown,
 } from '../services/spacesService';
 import { getFriendsAndRequests } from '../services/socialService';
 import { isHostUser } from '../services/hostService';
@@ -69,6 +73,8 @@ export default function SpacePage() {
   const [addFriendsOpen, setAddFriendsOpen] = useState(false);
   const [myFriends, setMyFriends] = useState([]);
   const [addingFriendId, setAddingFriendId] = useState(null);
+  const [countdowns, setCountdowns] = useState([]);
+  const [countdownModalOpen, setCountdownModalOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -76,11 +82,12 @@ export default function SpacePage() {
     setLoading(true);
     setError('');
     try {
-      const [sp, mems, unreadMap, reqs] = await Promise.all([
+      const [sp, mems, unreadMap, reqs, cdns] = await Promise.all([
         getSpaceDetails(spaceId),
         getSpaceMembers(spaceId),
         getMySpaceUnreadCounts().catch(() => ({})),
         getSpaceJoinRequests(spaceId).catch(() => []),
+        getSpaceExamCountdowns(spaceId).catch(() => []),
       ]);
       setSpace(sp);
       setMembers(mems);
@@ -90,6 +97,7 @@ export default function SpacePage() {
       setEditChatEnabled(sp.chat_enabled !== false);
       setUnreadChatCount(unreadMap[spaceId] || 0);
       setJoinRequests(reqs);
+      setCountdowns(cdns);
     } catch (err) {
       setError(err.message || 'Space not found or you are not a member.');
     } finally {
@@ -350,6 +358,13 @@ export default function SpacePage() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={() => setCountdownModalOpen(true)}
+            >
+              <Clock size={14} /> Sem Exam Countdown
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
               onClick={() => handleCopy(space.space_code, setCopiedId, 'Space ID')}
             >
               {copiedId ? <Check size={14} /> : <Copy size={14} />}
@@ -392,6 +407,23 @@ export default function SpacePage() {
           </div>
         </div>
       </div>
+
+      {countdowns.length > 0 && (
+        <ExamCountdownStrip
+          countdowns={countdowns}
+          title="Sem Exam Countdown"
+          canDeleteFn={(c) => c.created_by === user?.id || isOwner || isHostUser(user)}
+          onDelete={async (id) => {
+            try {
+              await deleteSpaceExamCountdown(id);
+              toast('Exam countdown removed.', 'info');
+              loadSpace();
+            } catch (err) {
+              toast(err.message || 'Could not remove countdown.', 'error');
+            }
+          }}
+        />
+      )}
 
       {canApproveRequests && joinRequests.length > 0 && (
         <div className="surface-card" style={{ padding: 18, marginBottom: 20 }}>
@@ -794,6 +826,15 @@ export default function SpacePage() {
           </div>
         )}
       </Modal>
+
+      <ExamCountdownModal
+        isOpen={countdownModalOpen}
+        onClose={() => setCountdownModalOpen(false)}
+        spaceId={space.id}
+        isSpaceOwner={isOwner}
+        countdowns={countdowns}
+        onChanged={loadSpace}
+      />
     </div>
   );
 }

@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Send, Trash2, MessageSquare, UserPlus, Lock, Users } from 'lucide-react';
+import { Send, Trash2, MessageSquare, UserPlus, Lock, Users, Image } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import GifPicker, { isGifMessage, getGifUrl } from '../components/GifPicker';
 import {
   getFriendsAndRequests,
   getDirectMessages,
@@ -26,6 +27,7 @@ export default function FriendChatPage() {
   const [selectedUser, setSelectedUser] = useState(null);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
+  const [gifOpen, setGifOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingChat, setLoadingChat] = useState(false);
   const [sending, setSending] = useState(false);
@@ -121,16 +123,17 @@ export default function FriendChatPage() {
   const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
   const blockedByPreFriendLimit = Boolean(selectedUser && !isFriend && mySentCount >= 1);
 
-  const handleSend = async (e) => {
+  const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();
-    const trimmed = text.trim();
+    const trimmed = (overrideContent ?? text).trim();
     if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit) return;
 
     setSending(true);
     try {
       const msg = await sendDirectMessage(selectedUser.id, trimmed);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      setText('');
+      if (!overrideContent) setText('');
+      setGifOpen(false);
     } catch (err) {
       toast(err.message || 'Could not send message.', 'error');
     } finally {
@@ -333,7 +336,11 @@ export default function FriendChatPage() {
                               <VerifiedBadge globalVerified={selectedUser.is_verified} size={13} />
                             )}
                           </div>
-                          <p className="chat-text">{msg.content}</p>
+                          {isGifMessage(msg.content) ? (
+                            <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />
+                          ) : (
+                            <p className="chat-text">{msg.content}</p>
+                          )}
                           <div className="chat-time">
                             <span>{formatTime(msg.created_at)}</span>
                             {isMine && (
@@ -395,7 +402,7 @@ export default function FriendChatPage() {
                   )}
                 </div>
               ) : (
-                <div>
+                <div style={{ position: 'relative' }}>
                   {!isFriend && (
                     <div
                       style={{
@@ -409,7 +416,22 @@ export default function FriendChatPage() {
                       You can send 1 message before your friend request is accepted.
                     </div>
                   )}
+                  {gifOpen && (
+                    <GifPicker
+                      onClose={() => setGifOpen(false)}
+                      onSelectGif={(url) => handleSend(null, `[gif]${url}`)}
+                    />
+                  )}
                   <form className="space-chat-input-bar" onSubmit={handleSend}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ height: 38 }}
+                      onClick={() => setGifOpen((o) => !o)}
+                      title="Send GIF"
+                    >
+                      <Image size={15} /> GIF
+                    </button>
                     <textarea
                       className="form-input"
                       rows={1}

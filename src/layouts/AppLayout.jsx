@@ -23,6 +23,7 @@ import { supabase } from '../supabase/client';
 import { isHostUser } from '../services/hostService';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import ChatPopupNotifier from '../components/ChatPopupNotifier';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
 
 export default function AppLayout() {
@@ -312,6 +313,8 @@ export default function AppLayout() {
           navigate(`/space/${space.id}`);
         }}
       />
+
+      <ChatPopupNotifier />
     </div>
   );
 }

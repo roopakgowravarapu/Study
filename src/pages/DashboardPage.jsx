@@ -18,10 +18,17 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getMySubjects, deleteSubject } from '../services/subjectsService';
-import { getMySpaces, leaveSpace, getMySpaceUnreadCounts } from '../services/spacesService';
+import {
+  getMySpaces,
+  leaveSpace,
+  getMySpaceUnreadCounts,
+  getDashboardExamCountdowns,
+  deleteSpaceExamCountdown,
+} from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { ExamCountdownStrip } from '../components/ExamCountdown';
 
 export default function DashboardPage() {
   const { user, profile } = useAuth();
@@ -32,6 +39,7 @@ export default function DashboardPage() {
   const [subjects, setSubjects] = useState([]);
   const [spaces, setSpaces] = useState([]);
   const [spaceUnreadMap, setSpaceUnreadMap] = useState({});
+  const [examCountdowns, setExamCountdowns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // 'all' | 'subjects' | 'spaces'
   const [openMenuId, setOpenMenuId] = useState(null);
@@ -43,14 +51,16 @@ export default function DashboardPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const [mySubjects, mySpaces, unreadMap] = await Promise.all([
+      const [mySubjects, mySpaces, unreadMap, cdns] = await Promise.all([
         getMySubjects(user.id),
         getMySpaces(user.id),
         getMySpaceUnreadCounts().catch(() => ({})),
+        getDashboardExamCountdowns().catch(() => []),
       ]);
       setSubjects(mySubjects);
       setSpaces(mySpaces);
       setSpaceUnreadMap(unreadMap);
+      setExamCountdowns(cdns);
     } catch (err) {
       toast(err.message || 'Failed to load workspace.', 'error');
     } finally {
@@ -179,6 +189,23 @@ export default function DashboardPage() {
           </button>
         </div>
       </div>
+
+      {examCountdowns.length > 0 && (
+        <ExamCountdownStrip
+          countdowns={examCountdowns}
+          title="Sem Exam Countdown"
+          canDeleteFn={(c) => c.created_by === user?.id}
+          onDelete={async (id) => {
+            try {
+              await deleteSpaceExamCountdown(id);
+              toast('Exam countdown removed.', 'info');
+              loadWorkspace();
+            } catch (err) {
+              toast(err.message || 'Could not remove countdown.', 'error');
+            }
+          }}
+        />
+      )}
 
       {loading ? (
         <div className="workspace-grid">
