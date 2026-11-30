@@ -15,6 +15,7 @@ import {
   Trash2,
   FolderOpen,
   MessageSquare,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -36,7 +37,9 @@ import {
   getMySpaceUnreadCounts,
   getSpaceJoinRequests,
   respondSpaceJoinRequest,
+  ownerAddFriendToSpace,
 } from '../services/spacesService';
+import { getFriendsAndRequests } from '../services/socialService';
 import { isHostUser } from '../services/hostService';
 import { supabase } from '../supabase/client';
 
@@ -63,6 +66,9 @@ export default function SpacePage() {
   const [editChatEnabled, setEditChatEnabled] = useState(true);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [joinRequests, setJoinRequests] = useState([]);
+  const [addFriendsOpen, setAddFriendsOpen] = useState(false);
+  const [myFriends, setMyFriends] = useState([]);
+  const [addingFriendId, setAddingFriendId] = useState(null);
   const [transferTarget, setTransferTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -116,6 +122,29 @@ export default function SpacePage() {
 
   const isOwner = Boolean(space && user && space.owner_id === user.id);
   const canApproveRequests = isOwner || isHostUser(user);
+
+  const handleOpenAddFriends = async () => {
+    setAddFriendsOpen(true);
+    try {
+      const { friends } = await getFriendsAndRequests(user.id);
+      setMyFriends(friends);
+    } catch (err) {
+      toast(err.message || 'Could not load friends.', 'error');
+    }
+  };
+
+  const handleAddFriendToSpace = async (friend) => {
+    setAddingFriendId(friend.id);
+    try {
+      await ownerAddFriendToSpace(space.id, friend.id);
+      toast(`Added ${friend.nickname} to ${space.name}!`, 'success');
+      loadSpace();
+    } catch (err) {
+      toast(err.message || 'Could not add friend.', 'error');
+    } finally {
+      setAddingFriendId(null);
+    }
+  };
 
   const handleRespondJoinRequest = async (req, accept) => {
     try {
@@ -335,13 +364,22 @@ export default function SpacePage() {
               Copy Invite Link
             </button>
             {isOwner ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setSettingsOpen(true)}
-              >
-                <Settings size={14} /> Space Settings
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleOpenAddFriends}
+                >
+                  <UserPlus size={14} /> Add Friends
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  <Settings size={14} /> Space Settings
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -696,6 +734,65 @@ export default function SpacePage() {
             <Trash2 size={14} /> Delete Space
           </button>
         </div>
+      </Modal>
+
+      {/* Add Friends to Space Modal (Owner) */}
+      <Modal
+        isOpen={addFriendsOpen}
+        onClose={() => setAddFriendsOpen(false)}
+        title={`Add Friends to ${space.name}`}
+      >
+        {myFriends.length === 0 ? (
+          <div className="alert alert-info">
+            You don&apos;t have any friends yet. Add classmates on the{' '}
+            <Link to="/friends" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+              Friends
+            </Link>{' '}
+            page first.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {myFriends.map((f) => {
+              const alreadyInSpace = members.some((m) => m.user_id === f.id);
+              return (
+                <div
+                  key={f.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 12px',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Avatar src={f.avatar_url} name={f.nickname} size={34} />
+                    <div>
+                      <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span>{f.nickname}</span>
+                        <VerifiedBadge globalVerified={f.is_verified} size={14} />
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{f.username}</div>
+                    </div>
+                  </div>
+                  {alreadyInSpace ? (
+                    <span className="badge badge-success">In Space</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={addingFriendId === f.id}
+                      onClick={() => handleAddFriendToSpace(f)}
+                    >
+                      {addingFriendId === f.id ? 'Adding...' : 'Add to Space'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Modal>
     </div>
   );

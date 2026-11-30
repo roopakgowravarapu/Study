@@ -90,6 +90,14 @@ export async function respondSpaceJoinRequest(requestId, accept) {
   if (error) throw error;
 }
 
+export async function ownerAddFriendToSpace(spaceId, friendId) {
+  const { error } = await supabase.rpc('owner_add_friend_to_space', {
+    p_space_id: spaceId,
+    p_friend_id: friendId,
+  });
+  if (error) throw error;
+}
+
 export async function getSpaceDetails(spaceId) {
   const { data, error } = await supabase
     .from('spaces')

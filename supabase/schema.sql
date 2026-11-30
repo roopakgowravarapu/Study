@@ -1584,3 +1584,58 @@ BEGIN
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
+
+-- Space Owner: add a friend directly to the Space
+CREATE OR REPLACE FUNCTION public.owner_add_friend_to_space(p_space_id uuid, p_friend_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space_name text;
+  v_owner_nickname text;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT (public.is_space_owner(p_space_id, v_user_id) OR public.is_host()) THEN
+    RAISE EXCEPTION 'Only the Space owner can add friends directly.';
+  END IF;
+
+  IF NOT (public.are_friends(v_user_id, p_friend_id) OR public.is_host()) THEN
+    RAISE EXCEPTION 'You can only add your friends directly to this Space.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.space_blocked_users
+    WHERE space_id = p_space_id AND user_id = p_friend_id
+  ) THEN
+    RAISE EXCEPTION 'This user is blocked from this Space.';
+  END IF;
+
+  SELECT name INTO v_space_name FROM public.spaces WHERE id = p_space_id;
+  SELECT nickname INTO v_owner_nickname FROM public.profiles WHERE id = v_user_id;
+
+  INSERT INTO public.space_members (space_id, user_id, role)
+  VALUES (p_space_id, p_friend_id, 'member')
+  ON CONFLICT (space_id, user_id) DO NOTHING;
+
+  DELETE FROM public.space_join_requests
+  WHERE space_id = p_space_id AND user_id = p_friend_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    p_friend_id,
+    v_user_id,
+    'space_added',
+    'Added to Space',
+    coalesce(v_owner_nickname, 'A friend') || ' added you to ' || coalesce(v_space_name, 'a Space') || '.',
+    '/space/' || p_space_id
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.owner_add_friend_to_space(uuid, uuid) TO authenticated;
