@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { getMySubjects, deleteSubject } from '../services/subjectsService';
+import { getMySubjects, deleteSubject, getSubjectById, getFoldersBySubject } from '../services/subjectsService';
+import { getResourcesBySubject } from '../services/resourcesService';
 import {
   getMySpaces,
   leaveSpace,
@@ -26,6 +27,7 @@ import {
   deleteSpaceExamCountdown,
 } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
+import { getCached, setCached } from '../utils/cache';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { ExamCountdownStrip } from '../components/ExamCountdown';
@@ -49,7 +51,15 @@ export default function DashboardPage() {
 
   const loadWorkspace = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    const cachedSubjs = getCached(`my_subjects:${user.id}`, 300000);
+    const cachedSps = getCached(`my_spaces:${user.id}`, 300000);
+    if (cachedSubjs && cachedSps) {
+      setSubjects(cachedSubjs);
+      setSpaces(cachedSps);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [mySubjects, mySpaces, unreadMap, cdns] = await Promise.all([
         getMySubjects(user.id),
@@ -59,6 +69,7 @@ export default function DashboardPage() {
       ]);
       setSubjects(mySubjects);
       setSpaces(mySpaces);
+      setCached(`my_spaces:${user.id}`, mySpaces);
       setSpaceUnreadMap(unreadMap);
       setExamCountdowns(cdns);
     } catch (err) {
@@ -268,7 +279,17 @@ export default function DashboardPage() {
               const menuKey = `subject-${item.id}`;
 
               return (
-                <article key={menuKey} className="classroom-card">
+                <article
+                  key={menuKey}
+                  className="classroom-card"
+                  onMouseEnter={() => {
+                    if (!getCached(`subject:${item.id}`, 300000)) {
+                      getSubjectById(item.id).catch(() => {});
+                      getFoldersBySubject(item.id).catch(() => {});
+                      getResourcesBySubject(item.id).catch(() => {});
+                    }
+                  }}
+                >
                   <div
                     className="classroom-card-banner"
                     style={{ backgroundImage: `url("${getBannerUrl(item.banner_url, idx)}")` }}

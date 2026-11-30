@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client';
+import { getCached, setCached, invalidateCache } from '../utils/cache';
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
@@ -15,7 +16,9 @@ export async function getResourcesBySubject(subjectId) {
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return data || [];
+  const list = data || [];
+  setCached(`subject_resources:${subjectId}`, list);
+  return list;
 }
 
 export async function uploadFileResource({ file, ownerId, subjectId, folderId }) {
@@ -145,8 +148,15 @@ export async function recordResourceAccess(userId, resourceId) {
  */
 export async function getPreviewSignedUrl(resource, userId) {
   if (resource.resource_type === 'link') {
-    await recordResourceAccess(userId, resource.id);
+    recordResourceAccess(userId, resource.id).catch(() => {});
     return resource.external_url;
+  }
+
+  const cacheKey = `signed_preview:${resource.storage_path}`;
+  const cachedUrl = getCached(cacheKey, 240000); // 4 minutes (URL valid for 5m)
+  if (cachedUrl) {
+    recordResourceAccess(userId, resource.id).catch(() => {});
+    return cachedUrl;
   }
 
   const { data, error } = await supabase.storage
@@ -154,7 +164,8 @@ export async function getPreviewSignedUrl(resource, userId) {
     .createSignedUrl(resource.storage_path, 300); // 5-minute signed URL
 
   if (error) throw error;
-  await recordResourceAccess(userId, resource.id);
+  setCached(cacheKey, data.signedUrl);
+  recordResourceAccess(userId, resource.id).catch(() => {});
   return data.signedUrl;
 }
 
@@ -169,7 +180,7 @@ export async function downloadFileResource(resource, userId) {
     });
 
   if (error) throw error;
-  await recordResourceAccess(userId, resource.id);
+  recordResourceAccess(userId, resource.id).catch(() => {});
 
   const link = document.createElement('a');
   link.href = data.signedUrl;
@@ -180,34 +191,35 @@ export async function downloadFileResource(resource, userId) {
 }
 
 export async function getRecentResources(userId) {
-  // Combine recently accessed and recently uploaded accessible resources
-  const { data: accessed } = await supabase
-    .from('recent_access')
-    .select(
+  // Run both queries in parallel for faster loading
+  const [{ data: accessed }, { data: uploaded }] = await Promise.all([
+    supabase
+      .from('recent_access')
+      .select(
+        `
+        accessed_at,
+        resource:resources(
+          *,
+          owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified),
+          subject:subjects(id, name, owner_id)
+        )
       `
-      accessed_at,
-      resource:resources(
-        *,
-        owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url),
-        subject:subjects(id, name, owner_id)
       )
-    `
-    )
-    .eq('user_id', userId)
-    .order('accessed_at', { ascending: false })
-    .limit(30);
-
-  const { data: uploaded } = await supabase
-    .from('resources')
-    .select(
+      .eq('user_id', userId)
+      .order('accessed_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('resources')
+      .select(
+        `
+        *,
+        owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified),
+        subject:subjects(id, name, owner_id)
       `
-      *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url),
-      subject:subjects(id, name, owner_id)
-    `
-    )
-    .order('created_at', { ascending: false })
-    .limit(30);
+      )
+      .order('created_at', { ascending: false })
+      .limit(30),
+  ]);
 
   const seen = new Set();
   const combined = [];

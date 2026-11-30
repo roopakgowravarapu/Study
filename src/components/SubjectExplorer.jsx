@@ -52,6 +52,7 @@ import {
   isOfficeDocument,
 } from '../utils/formatters';
 import { getBannerUrl } from '../utils/banners';
+import { getCached } from '../utils/cache';
 
 export default function SubjectExplorer({ subjectId, spaceContext = null, memberContext = null }) {
   const { user } = useAuth();
@@ -94,7 +95,19 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [detailResource, setDetailResource] = useState(null);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    const cachedSubj = getCached(`subject:${subjectId}`, 300000);
+    const cachedFlds = getCached(`subject_folders:${subjectId}`, 300000);
+    const cachedRess = getCached(`subject_resources:${subjectId}`, 300000);
+
+    if (cachedSubj && cachedFlds && cachedRess) {
+      setSubject(cachedSubj);
+      setFolders(cachedFlds);
+      setResources(cachedRess);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     setError('');
     try {
       const [subj, flds, ress] = await Promise.all([
@@ -106,7 +119,9 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       setFolders(flds);
       setResources(ress);
     } catch (err) {
-      setError(err.message || 'You do not have access to this subject or it does not exist.');
+      if (!cachedSubj) {
+        setError(err.message || 'You do not have access to this subject or it does not exist.');
+      }
     } finally {
       setLoading(false);
     }

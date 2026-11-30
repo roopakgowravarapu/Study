@@ -1,5 +1,6 @@
 import { supabase } from '../supabase/client';
 import { BUILTIN_BANNERS } from '../utils/banners';
+import { setCached } from '../utils/cache';
 
 export async function getMySubjects(userId) {
   const { data, error } = await supabase
@@ -15,7 +16,9 @@ export async function getMySubjects(userId) {
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return data || [];
+  const list = data || [];
+  setCached(`my_subjects:${userId}`, list);
+  return list;
 }
 
 export async function getSubjectById(subjectId) {
@@ -31,6 +34,7 @@ export async function getSubjectById(subjectId) {
     .single();
 
   if (error) throw error;
+  setCached(`subject:${subjectId}`, data);
   return data;
 }
 
@@ -181,7 +185,9 @@ export async function getFoldersBySubject(subjectId) {
     .order('name', { ascending: true });
 
   if (error) throw error;
-  return data || [];
+  const list = data || [];
+  setCached(`subject_folders:${subjectId}`, list);
+  return list;
 }
 
 export async function createFolder({ subjectId, parentFolderId, name, userId }) {
