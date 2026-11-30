@@ -42,6 +42,7 @@ import {
   ownerAddFriendToSpace,
   getSpaceExamCountdowns,
   deleteSpaceExamCountdown,
+  setSpaceMemberChatMuted,
 } from '../services/spacesService';
 import { getFriendsAndRequests } from '../services/socialService';
 import { isHostUser } from '../services/hostService';
@@ -68,6 +69,7 @@ export default function SpacePage() {
   const [editDesc, setEditDesc] = useState('');
   const [editBanner, setEditBanner] = useState('');
   const [editChatEnabled, setEditChatEnabled] = useState(true);
+  const [editRequireApproval, setEditRequireApproval] = useState(true);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [joinRequests, setJoinRequests] = useState([]);
   const [addFriendsOpen, setAddFriendsOpen] = useState(false);
@@ -95,6 +97,7 @@ export default function SpacePage() {
       setEditDesc(sp.description || '');
       setEditBanner(sp.banner_url || '');
       setEditChatEnabled(sp.chat_enabled !== false);
+      setEditRequireApproval(sp.require_approval !== false);
       setUnreadChatCount(unreadMap[spaceId] || 0);
       setJoinRequests(reqs);
       setCountdowns(cdns);
@@ -243,6 +246,7 @@ export default function SpacePage() {
         description: editDesc,
         banner_url: editBanner,
         chat_enabled: editChatEnabled,
+        require_approval: editRequireApproval,
       });
       toast('Space settings updated.', 'success');
       setSettingsOpen(false);
@@ -699,12 +703,78 @@ export default function SpacePage() {
             </label>
           </div>
 
+          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              id="space-require-approval"
+              type="checkbox"
+              checked={editRequireApproval}
+              onChange={(e) => setEditRequireApproval(e.target.checked)}
+            />
+            <label htmlFor="space-require-approval" className="form-label" style={{ margin: 0 }}>
+              Require owner approval for new members (off = auto-join)
+            </label>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? 'Saving...' : 'Save Space Details'}
             </button>
           </div>
         </form>
+
+        <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '18px 0' }} />
+
+        <div style={{ marginBottom: 18 }}>
+          <h4 style={{ margin: '0 0 8px', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <MessageSquare size={16} /> Member Chat Access (Close / Open Chat for Single Person)
+          </h4>
+          {otherMembers.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+              No other members in this Space yet.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 190, overflowY: 'auto' }}>
+              {otherMembers.map((m) => (
+                <div
+                  key={m.user_id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '8px 10px',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <span style={{ fontSize: 13.5 }}>
+                    <strong>{m.profile?.nickname}</strong>{' '}
+                    <span style={{ color: 'var(--text-muted)' }}>@{m.profile?.username}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${m.chat_muted ? 'btn-primary' : 'btn-danger-outline'}`}
+                    onClick={async () => {
+                      try {
+                        await setSpaceMemberChatMuted(space.id, m.user_id, !m.chat_muted);
+                        toast(
+                          !m.chat_muted
+                            ? `Closed chat for ${m.profile?.nickname}.`
+                            : `Re-opened chat for ${m.profile?.nickname}.`,
+                          'info'
+                        );
+                        loadSpace();
+                      } catch (err) {
+                        toast(err.message || 'Could not update chat access.', 'error');
+                      }
+                    }}
+                  >
+                    {m.chat_muted ? 'Open Chat' : 'Close Chat'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '18px 0' }} />
 

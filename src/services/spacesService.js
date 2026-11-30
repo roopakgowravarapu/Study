@@ -98,6 +98,15 @@ export async function ownerAddFriendToSpace(spaceId, friendId) {
   if (error) throw error;
 }
 
+export async function setSpaceMemberChatMuted(spaceId, userId, muted) {
+  const { error } = await supabase.rpc('set_space_member_chat_muted', {
+    p_space_id: spaceId,
+    p_user_id: userId,
+    p_muted: muted,
+  });
+  if (error) throw error;
+}
+
 export async function getSpaceDetails(spaceId) {
   const { data, error } = await supabase
     .from('spaces')
@@ -122,6 +131,7 @@ export async function getSpaceMembers(spaceId) {
       id,
       role,
       is_verified,
+      chat_muted,
       joined_at,
       user_id,
       profile:profiles!space_members_user_id_fkey(id, username, nickname, avatar_url, bio, is_verified)
@@ -175,6 +185,7 @@ export async function updateSpace(spaceId, updates) {
   if (updates.description !== undefined) payload.description = updates.description.trim();
   if (updates.banner_url !== undefined) payload.banner_url = updates.banner_url;
   if (updates.chat_enabled !== undefined) payload.chat_enabled = Boolean(updates.chat_enabled);
+  if (updates.require_approval !== undefined) payload.require_approval = Boolean(updates.require_approval);
 
   const { data, error } = await supabase
     .from('spaces')

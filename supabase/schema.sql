@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.spaces (
   description text DEFAULT '',
   banner_url text,
   chat_enabled boolean NOT NULL DEFAULT true,
+  require_approval boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.space_members (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   role text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
   is_verified boolean NOT NULL DEFAULT false,
+  chat_muted boolean NOT NULL DEFAULT false,
   last_chat_read_at timestamptz NOT NULL DEFAULT now(),
   joined_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (space_id, user_id)
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.subjects (
   description text DEFAULT '',
   banner_url text,
   chat_enabled boolean NOT NULL DEFAULT true,
+  require_approval boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -1252,6 +1255,10 @@ CREATE POLICY "Space members can send chat messages"
     sender_id = auth.uid()
     AND public.is_space_member(space_id, auth.uid())
     AND EXISTS (SELECT 1 FROM public.spaces WHERE id = space_id AND chat_enabled = true)
+    AND NOT EXISTS (
+      SELECT 1 FROM public.space_members
+      WHERE space_id = space_messages.space_id AND user_id = auth.uid() AND chat_muted = true
+    )
   );
 
 CREATE POLICY "Sender, space owner, or host can delete chat messages"
@@ -1444,11 +1451,25 @@ BEGIN
     RETURN jsonb_build_object('status', 'joined', 'space', row_to_json(v_space));
   END IF;
 
-  -- Platform Host joins directly without waiting
-  IF public.is_host() THEN
+  -- Platform Host or Auto-Join Spaces join directly without waiting
+  IF public.is_host() OR NOT v_space.require_approval THEN
     INSERT INTO public.space_members (space_id, user_id, role)
     VALUES (v_space.id, v_user_id, 'member')
     ON CONFLICT (space_id, user_id) DO NOTHING;
+
+    SELECT nickname INTO v_requester_nickname FROM public.profiles WHERE id = v_user_id;
+    IF v_space.owner_id <> v_user_id THEN
+      INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+      VALUES (
+        v_space.owner_id,
+        v_user_id,
+        'space_member_joined',
+        'New Space Member',
+        coalesce(v_requester_nickname, 'A student') || ' joined ' || v_space.name,
+        '/space/' || v_space.id
+      );
+    END IF;
+
     RETURN jsonb_build_object('status', 'joined', 'space', row_to_json(v_space));
   END IF;
 
@@ -1668,3 +1689,23 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.owner_add_friend_to_space(uuid, uuid) TO authenticated;
+
+-- Space Owner or Host: mute/close or unmute/open Space Chat for a single member
+CREATE OR REPLACE FUNCTION public.set_space_member_chat_muted(p_space_id uuid, p_user_id uuid, p_muted boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT (public.is_space_owner(p_space_id, auth.uid()) OR public.is_host()) THEN
+    RAISE EXCEPTION 'Only the Space owner or Host can manage member chat access.';
+  END IF;
+
+  UPDATE public.space_members
+  SET chat_muted = p_muted
+  WHERE space_id = p_space_id AND user_id = p_user_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.set_space_member_chat_muted(uuid, uuid, boolean) TO authenticated;

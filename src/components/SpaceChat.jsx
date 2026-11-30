@@ -22,6 +22,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
   const [messages, setMessages] = useState([]);
   const [members, setMembers] = useState([]);
   const [spaceVerifiedIds, setSpaceVerifiedIds] = useState(new Set());
+  const [isMyChatMuted, setIsMyChatMuted] = useState(false);
   const [text, setText] = useState('');
   const [mentionQuery, setMentionQuery] = useState(null); // string after '@' or null
   const [gifOpen, setGifOpen] = useState(false);
@@ -45,6 +46,8 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
       setSpaceVerifiedIds(
         new Set(spaceMembers.filter((m) => m.is_verified).map((m) => m.user_id))
       );
+      const me = spaceMembers.find((m) => m.user_id === user?.id);
+      setIsMyChatMuted(Boolean(me?.chat_muted));
       await markSpaceChatRead(spaceId).catch(() => {});
       onRead?.();
     } catch (err) {
@@ -255,7 +258,21 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
         <div ref={bottomRef} />
       </div>
 
-      {chatEnabled ? (
+      {!chatEnabled ? (
+        <div
+          className="space-chat-input-bar"
+          style={{ justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}
+        >
+          Space Chat has been disabled by the Space owner.
+        </div>
+      ) : isMyChatMuted ? (
+        <div
+          className="space-chat-input-bar"
+          style={{ justifyContent: 'center', color: 'var(--danger)', fontSize: 13 }}
+        >
+          Your chat access has been closed by the Space owner.
+        </div>
+      ) : (
         <div style={{ position: 'relative' }}>
           {mentionSuggestions.length > 0 && (
             <div
@@ -348,13 +365,6 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
               <Send size={15} /> Send
             </button>
           </form>
-        </div>
-      ) : (
-        <div
-          className="space-chat-input-bar"
-          style={{ justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}
-        >
-          Space Chat has been disabled by the Space owner.
         </div>
       )}
     </div>

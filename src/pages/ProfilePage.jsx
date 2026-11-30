@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Upload, LogOut, Sun, Moon } from 'lucide-react';
+import { Upload, LogOut, Sun, Moon, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
+import Modal from '../components/Modal';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { getMySpaces } from '../services/spacesService';
 import { getFriendsAndRequests } from '../services/socialService';
@@ -26,6 +27,13 @@ export default function ProfilePage() {
 
   const [spaces, setSpaces] = useState([]);
   const [friends, setFriends] = useState([]);
+
+  // Avatar crop/adjust state
+  const [cropImageSrc, setCropImageSrc] = useState(null);
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropOffsetX, setCropOffsetX] = useState(0);
+  const [cropOffsetY, setCropOffsetY] = useState(0);
+  const previewCanvasRef = useRef(null);
 
   useEffect(() => {
     if (profile) {
@@ -88,21 +96,56 @@ export default function ProfilePage() {
     }
   };
 
-  const handleAvatarUpload = async (e) => {
+  const handleAvatarFileSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       toast('Please choose an image file.', 'error');
       return;
     }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropImageSrc(reader.result);
+      setCropZoom(1);
+      setCropOffsetX(0);
+      setCropOffsetY(0);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
+  useEffect(() => {
+    if (!cropImageSrc || !previewCanvasRef.current) return;
+    const canvas = previewCanvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.onload = () => {
+      const size = canvas.width;
+      ctx.clearRect(0, 0, size, size);
+      const baseScale = Math.max(size / img.width, size / img.height);
+      const scale = baseScale * cropZoom;
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const x = (size - drawW) / 2 + cropOffsetX;
+      const y = (size - drawH) / 2 + cropOffsetY;
+      ctx.drawImage(img, x, y, drawW, drawH);
+    };
+    img.src = cropImageSrc;
+  }, [cropImageSrc, cropZoom, cropOffsetX, cropOffsetY]);
+
+  const handleSaveCroppedAvatar = async () => {
+    if (!previewCanvasRef.current) return;
     setUploadingAvatar(true);
     try {
-      const ext = file.name.split('.').pop();
-      const path = `${user.id}/avatar-${Date.now()}.${ext}`;
+      const blob = await new Promise((resolve) =>
+        previewCanvasRef.current.toBlob(resolve, 'image/png', 0.92)
+      );
+      if (!blob) throw new Error('Could not process image.');
+
+      const path = `${user.id}/avatar-${Date.now()}.png`;
       const { error: uploadErr } = await supabase.storage
         .from('public-media')
-        .upload(path, file, { upsert: true });
+        .upload(path, blob, { contentType: 'image/png', upsert: true });
       if (uploadErr) throw uploadErr;
 
       const { data } = supabase.storage.from('public-media').getPublicUrl(path);
@@ -113,9 +156,28 @@ export default function ProfilePage() {
       if (dbErr) throw dbErr;
 
       await refreshProfile();
+      setCropImageSrc(null);
       toast('Profile picture updated!', 'success');
     } catch (err) {
       toast(err.message || 'Failed to upload avatar.', 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!window.confirm('Remove your profile picture?')) return;
+    setUploadingAvatar(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', user.id);
+      if (error) throw error;
+      await refreshProfile();
+      toast('Profile picture removed.', 'info');
+    } catch (err) {
+      toast(err.message || 'Could not remove profile picture.', 'error');
     } finally {
       setUploadingAvatar(false);
     }
@@ -178,17 +240,29 @@ export default function ProfilePage() {
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
               @{profile?.username}
             </div>
-            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-              <Upload size={14} />
-              {uploadingAvatar ? 'Uploading...' : 'Change Profile Picture'}
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleAvatarUpload}
-                disabled={uploadingAvatar}
-                style={{ display: 'none' }}
-              />
-            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                <Upload size={14} />
+                {uploadingAvatar ? 'Uploading...' : 'Change Profile Picture'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarFileSelect}
+                  disabled={uploadingAvatar}
+                  style={{ display: 'none' }}
+                />
+              </label>
+              {profile?.avatar_url && (
+                <button
+                  type="button"
+                  className="btn btn-danger-outline btn-sm"
+                  disabled={uploadingAvatar}
+                  onClick={handleRemoveAvatar}
+                >
+                  <Trash2 size={14} /> Remove Picture
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -343,6 +417,86 @@ export default function ProfilePage() {
           )}
         </div>
       </div>
+
+      {/* Adjust / Crop Profile Picture Modal */}
+      <Modal
+        isOpen={Boolean(cropImageSrc)}
+        onClose={() => setCropImageSrc(null)}
+        title="Adjust Profile Picture"
+        maxWidth={440}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+          <canvas
+            ref={previewCanvasRef}
+            width={220}
+            height={220}
+            style={{
+              width: 220,
+              height: 220,
+              borderRadius: '50%',
+              border: '2px solid var(--border-strong)',
+              backgroundColor: 'var(--bg-app)',
+            }}
+          />
+
+          <div style={{ width: '100%' }}>
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label className="form-label">Zoom ({cropZoom.toFixed(1)}x)</label>
+              <input
+                type="range"
+                min="1"
+                max="2.5"
+                step="0.05"
+                value={cropZoom}
+                onChange={(e) => setCropZoom(Number(e.target.value))}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label className="form-label">Horizontal Position</label>
+              <input
+                type="range"
+                min="-110"
+                max="110"
+                step="1"
+                value={cropOffsetX}
+                onChange={(e) => setCropOffsetX(Number(e.target.value))}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 6 }}>
+              <label className="form-label">Vertical Position</label>
+              <input
+                type="range"
+                min="-110"
+                max="110"
+                step="1"
+                value={cropOffsetY}
+                onChange={(e) => setCropOffsetY(Number(e.target.value))}
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setCropImageSrc(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={uploadingAvatar}
+              onClick={handleSaveCroppedAvatar}
+            >
+              {uploadingAvatar ? 'Saving...' : 'Save Profile Picture'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
