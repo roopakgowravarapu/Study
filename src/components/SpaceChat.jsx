@@ -9,10 +9,11 @@ import {
   getSpaceMessages,
   sendSpaceMessage,
   deleteSpaceMessage,
+  markSpaceChatRead,
 } from '../services/spacesService';
 import { isHostUser } from '../services/hostService';
 
-export default function SpaceChat({ spaceId, isSpaceOwner }) {
+export default function SpaceChat({ spaceId, isSpaceOwner, chatEnabled = true, onRead }) {
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -39,12 +40,14 @@ export default function SpaceChat({ spaceId, isSpaceOwner }) {
       ]);
       setMessages(data);
       setSpaceVerifiedIds(new Set((membersRes.data || []).map((m) => m.user_id)));
+      await markSpaceChatRead(spaceId).catch(() => {});
+      onRead?.();
     } catch (err) {
       toast(err.message || 'Failed to load chat.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [spaceId, toast]);
+  }, [spaceId, toast, onRead]);
 
   useEffect(() => {
     loadMessages();
@@ -179,30 +182,39 @@ export default function SpaceChat({ spaceId, isSpaceOwner }) {
         <div ref={bottomRef} />
       </div>
 
-      <form className="space-chat-input-bar" onSubmit={handleSend}>
-        <textarea
-          className="form-input"
-          rows={1}
-          placeholder="Type a message to the Space... (Enter to send)"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              handleSend();
-            }
-          }}
-          style={{ resize: 'none', minHeight: 38, maxHeight: 110 }}
-        />
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={sending || !text.trim()}
-          style={{ height: 38 }}
+      {chatEnabled ? (
+        <form className="space-chat-input-bar" onSubmit={handleSend}>
+          <textarea
+            className="form-input"
+            rows={1}
+            placeholder="Type a message to the Space... (Enter to send)"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+              }
+            }}
+            style={{ resize: 'none', minHeight: 38, maxHeight: 110 }}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={sending || !text.trim()}
+            style={{ height: 38 }}
+          >
+            <Send size={15} /> Send
+          </button>
+        </form>
+      ) : (
+        <div
+          className="space-chat-input-bar"
+          style={{ justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}
         >
-          <Send size={15} /> Send
-        </button>
-      </form>
+          Space Chat has been disabled by the Space owner.
+        </div>
+      )}
     </div>
   );
 }

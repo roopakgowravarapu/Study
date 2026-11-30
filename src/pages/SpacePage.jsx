@@ -33,7 +33,9 @@ import {
   leaveSpace,
   transferSpaceOwnership,
   deleteSpace,
+  getMySpaceUnreadCounts,
 } from '../services/spacesService';
+import { supabase } from '../supabase/client';
 
 export default function SpacePage() {
   const { spaceId } = useParams();
@@ -55,6 +57,8 @@ export default function SpacePage() {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editBanner, setEditBanner] = useState('');
+  const [editChatEnabled, setEditChatEnabled] = useState(true);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [transferTarget, setTransferTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -62,15 +66,18 @@ export default function SpacePage() {
     setLoading(true);
     setError('');
     try {
-      const [sp, mems] = await Promise.all([
+      const [sp, mems, unreadMap] = await Promise.all([
         getSpaceDetails(spaceId),
         getSpaceMembers(spaceId),
+        getMySpaceUnreadCounts().catch(() => ({})),
       ]);
       setSpace(sp);
       setMembers(mems);
       setEditName(sp.name || '');
       setEditDesc(sp.description || '');
       setEditBanner(sp.banner_url || '');
+      setEditChatEnabled(sp.chat_enabled !== false);
+      setUnreadChatCount(unreadMap[spaceId] || 0);
     } catch (err) {
       setError(err.message || 'Space not found or you are not a member.');
     } finally {
@@ -81,6 +88,25 @@ export default function SpacePage() {
   useEffect(() => {
     loadSpace();
   }, [loadSpace]);
+
+  useEffect(() => {
+    if (!supabase || !spaceId) return;
+    const channel = supabase
+      .channel(`space-unread-${spaceId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'space_messages', filter: `space_id=eq.${spaceId}` },
+        (payload) => {
+          if (payload.new?.sender_id !== user?.id && activeTab !== 'chat') {
+            setUnreadChatCount((c) => c + 1);
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [spaceId, user?.id, activeTab]);
 
   const isOwner = Boolean(space && user && space.owner_id === user.id);
 
@@ -157,6 +183,7 @@ export default function SpacePage() {
         name: editName,
         description: editDesc,
         banner_url: editBanner,
+        chat_enabled: editChatEnabled,
       });
       toast('Space settings updated.', 'success');
       setSettingsOpen(false);
@@ -328,13 +355,32 @@ export default function SpacePage() {
           onClick={() => setActiveTab('chat')}
         >
           <MessageSquare size={15} /> Space Chat
+          {unreadChatCount > 0 && (
+            <span
+              className="badge"
+              style={{
+                backgroundColor: 'var(--danger)',
+                color: '#fff',
+                borderColor: 'transparent',
+                padding: '1px 6px',
+                fontSize: 11,
+              }}
+            >
+              {unreadChatCount}
+            </span>
+          )}
         </button>
       </div>
 
       {activeTab === 'common' ? (
         <SpaceCommonExplorer spaceId={space.id} isSpaceOwner={isOwner} />
       ) : activeTab === 'chat' ? (
-        <SpaceChat spaceId={space.id} isSpaceOwner={isOwner} />
+        <SpaceChat
+          spaceId={space.id}
+          isSpaceOwner={isOwner}
+          chatEnabled={space.chat_enabled !== false}
+          onRead={() => setUnreadChatCount(0)}
+        />
       ) : (
         <>
           {/* Members Header & Search */}
@@ -489,6 +535,18 @@ export default function SpacePage() {
             />
           </div>
           <BannerPicker value={editBanner} onChange={setEditBanner} />
+
+          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              id="space-chat-enabled"
+              type="checkbox"
+              checked={editChatEnabled}
+              onChange={(e) => setEditChatEnabled(e.target.checked)}
+            />
+            <label htmlFor="space-chat-enabled" className="form-label" style={{ margin: 0 }}>
+              Enable Space Chat for members
+            </label>
+          </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
             <button type="submit" className="btn btn-primary" disabled={saving}>

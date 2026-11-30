@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS public.spaces (
   name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
   description text DEFAULT '',
   banner_url text,
+  chat_enabled boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.space_members (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   role text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
   is_verified boolean NOT NULL DEFAULT false,
+  last_chat_read_at timestamptz NOT NULL DEFAULT now(),
   joined_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (space_id, user_id)
 );
@@ -53,6 +55,7 @@ CREATE TABLE IF NOT EXISTS public.subjects (
   name text NOT NULL CHECK (char_length(name) >= 1 AND char_length(name) <= 100),
   description text DEFAULT '',
   banner_url text,
+  chat_enabled boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -1169,7 +1172,11 @@ CREATE POLICY "Space members can view chat messages"
 
 CREATE POLICY "Space members can send chat messages"
   ON public.space_messages FOR INSERT TO authenticated
-  WITH CHECK (sender_id = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+  WITH CHECK (
+    sender_id = auth.uid()
+    AND public.is_space_member(space_id, auth.uid())
+    AND EXISTS (SELECT 1 FROM public.spaces WHERE id = space_id AND chat_enabled = true)
+  );
 
 CREATE POLICY "Sender, space owner, or host can delete chat messages"
   ON public.space_messages FOR DELETE TO authenticated
@@ -1226,3 +1233,42 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.host_set_user_verified(uuid, boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.host_set_space_member_verified(uuid, uuid, boolean) TO authenticated;
+
+-- Mark Space Chat as read for current user
+CREATE OR REPLACE FUNCTION public.mark_space_chat_read(p_space_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  UPDATE public.space_members
+  SET last_chat_read_at = now()
+  WHERE space_id = p_space_id AND user_id = auth.uid();
+END;
+$$;
+
+-- Get unread Space Chat counts for current user across all joined Spaces
+CREATE OR REPLACE FUNCTION public.get_my_space_unread_counts()
+RETURNS TABLE(space_id uuid, unread_count bigint)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    sm.space_id,
+    count(msg.id)::bigint AS unread_count
+  FROM public.space_members sm
+  JOIN public.spaces sp ON sp.id = sm.space_id
+  LEFT JOIN public.space_messages msg
+    ON msg.space_id = sm.space_id
+    AND msg.sender_id <> auth.uid()
+    AND msg.created_at > sm.last_chat_read_at
+  WHERE sm.user_id = auth.uid()
+    AND sp.chat_enabled = true
+  GROUP BY sm.space_id;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.mark_space_chat_read(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_space_unread_counts() TO authenticated;

@@ -137,6 +137,7 @@ export async function updateSpace(spaceId, updates) {
   if (updates.name !== undefined) payload.name = updates.name.trim();
   if (updates.description !== undefined) payload.description = updates.description.trim();
   if (updates.banner_url !== undefined) payload.banner_url = updates.banner_url;
+  if (updates.chat_enabled !== undefined) payload.chat_enabled = Boolean(updates.chat_enabled);
 
   const { data, error } = await supabase
     .from('spaces')
@@ -468,4 +469,19 @@ export async function sendSpaceMessage({ spaceId, senderId, content }) {
 export async function deleteSpaceMessage(messageId) {
   const { error } = await supabase.from('space_messages').delete().eq('id', messageId);
   if (error) throw error;
+}
+
+export async function markSpaceChatRead(spaceId) {
+  const { error } = await supabase.rpc('mark_space_chat_read', { p_space_id: spaceId });
+  if (error) throw error;
+}
+
+export async function getMySpaceUnreadCounts() {
+  const { data, error } = await supabase.rpc('get_my_space_unread_counts');
+  if (error) throw error;
+  const map = {};
+  for (const row of data || []) {
+    map[row.space_id] = Number(row.unread_count || 0);
+  }
+  return map;
 }

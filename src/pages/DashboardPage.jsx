@@ -13,11 +13,12 @@ import {
   Lock,
   Globe,
   ExternalLink,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getMySubjects, deleteSubject } from '../services/subjectsService';
-import { getMySpaces, leaveSpace } from '../services/spacesService';
+import { getMySpaces, leaveSpace, getMySpaceUnreadCounts } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 
@@ -29,6 +30,7 @@ export default function DashboardPage() {
 
   const [subjects, setSubjects] = useState([]);
   const [spaces, setSpaces] = useState([]);
+  const [spaceUnreadMap, setSpaceUnreadMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // 'all' | 'subjects' | 'spaces'
   const [openMenuId, setOpenMenuId] = useState(null);
@@ -40,12 +42,14 @@ export default function DashboardPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const [mySubjects, mySpaces] = await Promise.all([
+      const [mySubjects, mySpaces, unreadMap] = await Promise.all([
         getMySubjects(user.id),
         getMySpaces(user.id),
+        getMySpaceUnreadCounts().catch(() => ({})),
       ]);
       setSubjects(mySubjects);
       setSpaces(mySpaces);
+      setSpaceUnreadMap(unreadMap);
     } catch (err) {
       toast(err.message || 'Failed to load workspace.', 'error');
     } finally {
@@ -330,6 +334,7 @@ export default function DashboardPage() {
             // SPACE CARD
             const menuKey = `space-${item.id}`;
             const isOwner = item.owner_id === user.id;
+            const unreadChat = spaceUnreadMap[item.id] || 0;
 
             return (
               <article key={menuKey} className="classroom-card">
@@ -339,10 +344,21 @@ export default function DashboardPage() {
                   onClick={() => navigate(`/space/${item.id}`)}
                 >
                   <div className="classroom-card-banner-top">
-                    <span className="card-type-badge">
-                      <Users size={11} />
-                      Space {isOwner ? '• Owner' : '• Member'}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="card-type-badge">
+                        <Users size={11} />
+                        Space {isOwner ? '• Owner' : '• Member'}
+                      </span>
+                      {unreadChat > 0 && (
+                        <span
+                          className="card-type-badge"
+                          style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                          title={`${unreadChat} unread chat message${unreadChat > 1 ? 's' : ''}`}
+                        >
+                          <MessageSquare size={11} /> {unreadChat}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="dropdown-container" onClick={(e) => e.stopPropagation()}>
                       <button
