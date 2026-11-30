@@ -850,7 +850,21 @@ button {
   background-color: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  overflow-x: auto;
+  overflow: visible;
+}
+
+@media (max-width: 768px) {
+  .resource-table-wrap {
+    overflow-x: auto;
+  }
+}
+
+.resource-table thead tr th:first-child {
+  border-top-left-radius: var(--radius-lg);
+}
+
+.resource-table thead tr th:last-child {
+  border-top-right-radius: var(--radius-lg);
 }
 
 .resource-table {
