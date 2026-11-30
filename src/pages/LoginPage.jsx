@@ -16,7 +16,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   if (user) {
-    const dest = location.state?.from?.pathname || '/dashboard';
+    const saved = sessionStorage.getItem('studyspace_post_auth_redirect');
+    const dest = saved || location.state?.from?.pathname || '/dashboard';
+    if (saved) sessionStorage.removeItem('studyspace_post_auth_redirect');
     return <Navigate to={dest} replace />;
   }
 
@@ -35,7 +37,9 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await signIn({ email, password });
-      const dest = location.state?.from?.pathname || '/dashboard';
+      const saved = sessionStorage.getItem('studyspace_post_auth_redirect');
+      const dest = saved || location.state?.from?.pathname || '/dashboard';
+      if (saved) sessionStorage.removeItem('studyspace_post_auth_redirect');
       navigate(dest, { replace: true });
     } catch (err) {
       setError(err.message || 'Invalid email or password.');

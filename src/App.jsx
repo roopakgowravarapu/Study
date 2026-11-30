@@ -19,6 +19,7 @@ import NotificationsPage from './pages/NotificationsPage';
 import SearchPage from './pages/SearchPage';
 import RecentResourcesPage from './pages/RecentResourcesPage';
 import ProfilePage from './pages/ProfilePage';
+import HostPanelPage from './pages/HostPanelPage';
 
 export default function App() {
   return (
@@ -54,6 +55,7 @@ export default function App() {
               <Route path="/search" element={<SearchPage />} />
               <Route path="/recent" element={<RecentResourcesPage />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/host" element={<HostPanelPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

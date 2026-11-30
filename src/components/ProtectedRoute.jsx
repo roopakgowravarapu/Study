@@ -19,6 +19,9 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!user) {
+    if (location.pathname && location.pathname !== '/dashboard') {
+      sessionStorage.setItem('studyspace_post_auth_redirect', location.pathname);
+    }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 

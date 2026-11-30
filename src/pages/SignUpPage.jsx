@@ -17,6 +17,11 @@ export default function SignUpPage() {
   const [submitting, setSubmitting] = useState(false);
 
   if (user) {
+    const saved = sessionStorage.getItem('studyspace_post_auth_redirect');
+    if (saved) {
+      sessionStorage.removeItem('studyspace_post_auth_redirect');
+      return <Navigate to={saved} replace />;
+    }
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -42,7 +47,9 @@ export default function SignUpPage() {
     try {
       const data = await signUp({ email, username, password });
       if (data?.session) {
-        navigate('/dashboard', { replace: true });
+        const saved = sessionStorage.getItem('studyspace_post_auth_redirect');
+        if (saved) sessionStorage.removeItem('studyspace_post_auth_redirect');
+        navigate(saved || '/dashboard', { replace: true });
       } else {
         setSuccessMsg(
           'Account created! Please check your email inbox to confirm your address before signing in.'

@@ -15,9 +15,11 @@ import {
   FolderPlus,
   Compass,
   LogIn,
+  Shield,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase/client';
+import { isHostUser } from '../services/hostService';
 import Avatar from '../components/Avatar';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
 
@@ -122,6 +124,13 @@ export default function AppLayout() {
         </form>
 
         <div className="header-right">
+          {isHostUser(user) && (
+            <Link to="/host" className="btn btn-secondary btn-sm" title="Host Mode">
+              <Shield size={15} color="var(--accent)" />
+              <span className="hide-xs">Host Mode</span>
+            </Link>
+          )}
+
           <div className="dropdown-container" ref={createMenuRef}>
             <button
               type="button"
@@ -246,6 +255,15 @@ export default function AppLayout() {
           >
             <Settings size={17} /> Profile & Settings
           </NavLink>
+
+          {isHostUser(user) && (
+            <NavLink
+              to="/host"
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            >
+              <Shield size={17} /> Host Mode
+            </NavLink>
+          )}
 
           <div style={{ marginTop: 'auto', padding: '12px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

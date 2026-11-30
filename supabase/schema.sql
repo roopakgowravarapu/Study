@@ -161,6 +161,16 @@ CREATE TABLE IF NOT EXISTS public.space_common_resources (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Space Blocked Users (prevents blocked users from re-joining a Space)
+CREATE TABLE IF NOT EXISTS public.space_blocked_users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  blocked_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (space_id, user_id)
+);
+
 -- ============================================================================
 -- 2. INDEXES FOR PERFORMANCE
 -- ============================================================================
@@ -283,6 +293,13 @@ BEGIN
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Space not found. Please verify the Space ID.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.space_blocked_users
+    WHERE space_id = v_space.id AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'You are blocked from joining this Space.';
   END IF;
 
   IF EXISTS (
@@ -858,3 +875,269 @@ GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+
+-- ============================================================================
+-- 9. INVITE PREVIEW & HOST MODE (roopakgowravarapu@gmail.com)
+-- ============================================================================
+
+ALTER TABLE public.space_blocked_users ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Host or space owner can view blocked users"
+  ON public.space_blocked_users FOR SELECT TO authenticated
+  USING (
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'roopakgowravarapu@gmail.com'
+    OR public.is_space_owner(space_id, auth.uid())
+  );
+
+-- Space invite preview (returns basic Space info before joining)
+CREATE OR REPLACE FUNCTION public.get_space_invite_preview(p_space_code text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space public.spaces;
+  v_owner_nickname text;
+  v_member_count int;
+  v_already_member boolean := false;
+  v_is_blocked boolean := false;
+BEGIN
+  SELECT * INTO v_space
+  FROM public.spaces
+  WHERE upper(space_code) = upper(trim(p_space_code));
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Space not found or the invitation link is invalid.';
+  END IF;
+
+  SELECT nickname INTO v_owner_nickname FROM public.profiles WHERE id = v_space.owner_id;
+  SELECT count(*)::int INTO v_member_count FROM public.space_members WHERE space_id = v_space.id;
+
+  IF v_user_id IS NOT NULL THEN
+    SELECT EXISTS(
+      SELECT 1 FROM public.space_members WHERE space_id = v_space.id AND user_id = v_user_id
+    ) INTO v_already_member;
+
+    SELECT EXISTS(
+      SELECT 1 FROM public.space_blocked_users WHERE space_id = v_space.id AND user_id = v_user_id
+    ) INTO v_is_blocked;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_space.id,
+    'name', v_space.name,
+    'description', v_space.description,
+    'space_code', v_space.space_code,
+    'banner_url', v_space.banner_url,
+    'owner_nickname', coalesce(v_owner_nickname, 'Host'),
+    'member_count', v_member_count,
+    'already_member', v_already_member,
+    'is_blocked', v_is_blocked
+  );
+END;
+$$;
+
+-- Host verification helper
+CREATE OR REPLACE FUNCTION public.is_host()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT lower(coalesce(auth.jwt() ->> 'email', '')) = 'roopakgowravarapu@gmail.com';
+$$;
+
+-- Host: fetch all users, spaces, memberships, and blocked users
+CREATE OR REPLACE FUNCTION public.host_get_dashboard_data()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_users jsonb;
+  v_spaces jsonb;
+  v_blocked jsonb;
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  SELECT coalesce(jsonb_agg(row_to_json(u) ORDER BY u.created_at DESC), '[]'::jsonb)
+  INTO v_users
+  FROM (
+    SELECT p.id, p.username, p.nickname, p.avatar_url, p.created_at, au.email
+    FROM public.profiles p
+    JOIN auth.users au ON au.id = p.id
+  ) u;
+
+  SELECT coalesce(jsonb_agg(row_to_json(s) ORDER BY s.created_at DESC), '[]'::jsonb)
+  INTO v_spaces
+  FROM (
+    SELECT
+      sp.id,
+      sp.name,
+      sp.space_code,
+      sp.owner_id,
+      sp.created_at,
+      op.nickname AS owner_nickname,
+      (
+        SELECT coalesce(jsonb_agg(jsonb_build_object(
+          'user_id', sm.user_id,
+          'role', sm.role,
+          'username', mp.username,
+          'nickname', mp.nickname
+        )), '[]'::jsonb)
+        FROM public.space_members sm
+        JOIN public.profiles mp ON mp.id = sm.user_id
+        WHERE sm.space_id = sp.id
+      ) AS members
+    FROM public.spaces sp
+    LEFT JOIN public.profiles op ON op.id = sp.owner_id
+  ) s;
+
+  SELECT coalesce(jsonb_agg(row_to_json(b) ORDER BY b.created_at DESC), '[]'::jsonb)
+  INTO v_blocked
+  FROM (
+    SELECT sb.id, sb.space_id, sb.user_id, sb.created_at,
+           sp.name AS space_name, p.username, p.nickname
+    FROM public.space_blocked_users sb
+    JOIN public.spaces sp ON sp.id = sb.space_id
+    JOIN public.profiles p ON p.id = sb.user_id
+  ) b;
+
+  RETURN jsonb_build_object(
+    'users', v_users,
+    'spaces', v_spaces,
+    'blocked', v_blocked
+  );
+END;
+$$;
+
+-- Host: rename any user
+CREATE OR REPLACE FUNCTION public.host_rename_user(p_user_id uuid, p_nickname text, p_username text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  UPDATE public.profiles
+  SET nickname = trim(p_nickname),
+      username = lower(trim(p_username)),
+      updated_at = now()
+  WHERE id = p_user_id;
+END;
+$$;
+
+-- Host: delete any user (except host itself)
+CREATE OR REPLACE FUNCTION public.host_delete_user(p_user_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  IF p_user_id = auth.uid() THEN
+    RAISE EXCEPTION 'You cannot delete the Host account.';
+  END IF;
+
+  DELETE FROM auth.users WHERE id = p_user_id;
+END;
+$$;
+
+-- Host: block user from a Space (removes membership, unshares their subjects from that space, blocks rejoin)
+CREATE OR REPLACE FUNCTION public.host_block_user_from_space(p_space_id uuid, p_user_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_space_name text;
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  IF p_user_id = auth.uid() THEN
+    RAISE EXCEPTION 'You cannot block the Host.';
+  END IF;
+
+  SELECT name INTO v_space_name FROM public.spaces WHERE id = p_space_id;
+
+  INSERT INTO public.space_blocked_users (space_id, user_id, blocked_by)
+  VALUES (p_space_id, p_user_id, auth.uid())
+  ON CONFLICT (space_id, user_id) DO NOTHING;
+
+  DELETE FROM public.space_members
+  WHERE space_id = p_space_id AND user_id = p_user_id;
+
+  DELETE FROM public.subject_space_shares
+  WHERE space_id = p_space_id AND shared_by = p_user_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    p_user_id,
+    auth.uid(),
+    'member_blocked',
+    'Blocked from Space',
+    'You were removed and blocked from ' || coalesce(v_space_name, 'a Space') || ' by the Host.',
+    '/dashboard'
+  );
+END;
+$$;
+
+-- Host: unblock user from a Space
+CREATE OR REPLACE FUNCTION public.host_unblock_user_from_space(p_space_id uuid, p_user_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  DELETE FROM public.space_blocked_users
+  WHERE space_id = p_space_id AND user_id = p_user_id;
+END;
+$$;
+
+-- Host: delete any Space
+CREATE OR REPLACE FUNCTION public.host_delete_space(p_space_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  DELETE FROM public.spaces WHERE id = p_space_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_space_invite_preview(text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_host() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_get_dashboard_data() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_rename_user(uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_delete_user(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_block_user_from_space(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_unblock_user_from_space(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.host_delete_space(uuid) TO authenticated;

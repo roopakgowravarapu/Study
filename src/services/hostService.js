@@ -1,0 +1,52 @@
+import { supabase } from '../supabase/client';
+
+export const HOST_EMAIL = 'roopakgowravarapu@gmail.com';
+
+export function isHostUser(user) {
+  return Boolean(user?.email && user.email.toLowerCase() === HOST_EMAIL);
+}
+
+export async function getHostDashboardData() {
+  const { data, error } = await supabase.rpc('host_get_dashboard_data');
+  if (error) throw error;
+  return data;
+}
+
+export async function hostRenameUser(userId, nickname, username) {
+  const { error } = await supabase.rpc('host_rename_user', {
+    p_user_id: userId,
+    p_nickname: nickname,
+    p_username: username,
+  });
+  if (error) throw error;
+}
+
+export async function hostDeleteUser(userId) {
+  const { error } = await supabase.rpc('host_delete_user', {
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+export async function hostBlockUserFromSpace(spaceId, userId) {
+  const { error } = await supabase.rpc('host_block_user_from_space', {
+    p_space_id: spaceId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+export async function hostUnblockUserFromSpace(spaceId, userId) {
+  const { error } = await supabase.rpc('host_unblock_user_from_space', {
+    p_space_id: spaceId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+export async function hostDeleteSpace(spaceId) {
+  const { error } = await supabase.rpc('host_delete_space', {
+    p_space_id: spaceId,
+  });
+  if (error) throw error;
+}

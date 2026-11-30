@@ -1,0 +1,452 @@
+import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Shield,
+  Users,
+  Compass,
+  Ban,
+  Edit3,
+  Trash2,
+  Unlock,
+  Search,
+  ExternalLink,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import Avatar from '../components/Avatar';
+import Modal from '../components/Modal';
+import {
+  isHostUser,
+  getHostDashboardData,
+  hostRenameUser,
+  hostDeleteUser,
+  hostBlockUserFromSpace,
+  hostUnblockUserFromSpace,
+  hostDeleteSpace,
+} from '../services/hostService';
+import { formatDate } from '../utils/formatters';
+
+export default function HostPanelPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const [tab, setTab] = useState('users'); // 'users' | 'spaces' | 'blocked'
+  const [data, setData] = useState({ users: [], spaces: [], blocked: [] });
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const [renamingUser, setRenamingUser] = useState(null);
+  const [newNickname, setNewNickname] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const isHost = isHostUser(user);
+
+  const loadData = useCallback(async () => {
+    if (!isHost) return;
+    setLoading(true);
+    try {
+      const res = await getHostDashboardData();
+      setData(res || { users: [], spaces: [], blocked: [] });
+    } catch (err) {
+      toast(err.message || 'Failed to load Host data.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [isHost, toast]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  if (!isHost) {
+    return (
+      <div className="empty-state">
+        <h2>Access Denied</h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
+          Host Mode is restricted to the platform Host.
+        </p>
+        <Link to="/dashboard" className="btn btn-primary">
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const handleRenameSubmit = async (e) => {
+    e.preventDefault();
+    if (!renamingUser) return;
+    setSaving(true);
+    try {
+      await hostRenameUser(renamingUser.id, newNickname, newUsername);
+      toast('User renamed.', 'success');
+      setRenamingUser(null);
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to rename user.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteUser = async (u) => {
+    if (
+      !window.confirm(
+        `Permanently delete user "${u.nickname}" (@${u.username}) and all their Spaces, subjects, and uploads?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await hostDeleteUser(u.id);
+      toast(`Deleted user ${u.nickname}.`, 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to delete user.', 'error');
+    }
+  };
+
+  const handleBlockFromSpace = async (space, member) => {
+    if (
+      !window.confirm(
+        `Block "${member.nickname}" (@${member.username}) from "${space.name}"? They will be removed and prevented from re-joining.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await hostBlockUserFromSpace(space.id, member.user_id);
+      toast(`Blocked ${member.nickname} from ${space.name}.`, 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to block user.', 'error');
+    }
+  };
+
+  const handleUnblock = async (item) => {
+    try {
+      await hostUnblockUserFromSpace(item.space_id, item.user_id);
+      toast(`Unblocked ${item.nickname} from ${item.space_name}.`, 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to unblock user.', 'error');
+    }
+  };
+
+  const handleDeleteSpace = async (space) => {
+    if (!window.confirm(`Permanently delete Space "${space.name}"?`)) return;
+    try {
+      await hostDeleteSpace(space.id);
+      toast(`Deleted Space "${space.name}".`, 'success');
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to delete Space.', 'error');
+    }
+  };
+
+  const q = search.trim().toLowerCase();
+  const filteredUsers = (data.users || []).filter(
+    (u) =>
+      !q ||
+      u.nickname?.toLowerCase().includes(q) ||
+      u.username?.toLowerCase().includes(q) ||
+      u.email?.toLowerCase().includes(q)
+  );
+
+  const filteredSpaces = (data.spaces || []).filter(
+    (s) =>
+      !q ||
+      s.name?.toLowerCase().includes(q) ||
+      s.space_code?.toLowerCase().includes(q) ||
+      s.owner_nickname?.toLowerCase().includes(q)
+  );
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginBottom: 20,
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Shield size={22} color="var(--accent)" />
+            <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Host Mode</h1>
+          </div>
+          <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)', fontSize: 13.5 }}>
+            Full platform control: manage users, rename or delete accounts, and block/unblock
+            members in Spaces.
+          </p>
+        </div>
+
+        <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 11,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--text-muted)',
+            }}
+          />
+          <input
+            type="search"
+            className="form-input"
+            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
+            placeholder="Filter users or Spaces..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${tab === 'users' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setTab('users')}
+        >
+          <Users size={15} /> Users ({data.users?.length || 0})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${tab === 'spaces' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setTab('spaces')}
+        >
+          <Compass size={15} /> Spaces &amp; Members ({data.spaces?.length || 0})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${tab === 'blocked' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setTab('blocked')}
+        >
+          <Ban size={15} /> Blocked from Spaces ({data.blocked?.length || 0})
+        </button>
+      </div>
+
+      {loading ? (
+        <div style={{ color: 'var(--text-secondary)' }}>Loading Host Mode...</div>
+      ) : tab === 'users' ? (
+        <div className="resource-table-wrap">
+          <table className="resource-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Username</th>
+                <th>Email</th>
+                <th>Joined</th>
+                <th style={{ textAlign: 'right' }}>Host Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredUsers.map((u) => {
+                const isSelf = u.id === user.id;
+                return (
+                  <tr key={u.id}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <Avatar src={u.avatar_url} name={u.nickname} size={32} />
+                        <div>
+                          <div style={{ fontWeight: 600 }}>
+                            {u.nickname}{' '}
+                            {isSelf && <span className="badge badge-accent">Host</span>}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>@{u.username}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{u.email}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{formatDate(u.created_at)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setRenamingUser(u);
+                            setNewNickname(u.nickname || '');
+                            setNewUsername(u.username || '');
+                          }}
+                        >
+                          <Edit3 size={13} /> Rename
+                        </button>
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            className="btn btn-danger-outline btn-sm"
+                            onClick={() => handleDeleteUser(u)}
+                          >
+                            <Trash2 size={13} /> Delete User
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : tab === 'spaces' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {filteredSpaces.map((sp) => (
+            <div key={sp.id} className="surface-card" style={{ padding: 18 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  marginBottom: 14,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>
+                    {sp.name}{' '}
+                    <span className="badge" style={{ marginLeft: 6 }}>
+                      {sp.space_code}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Owner: {sp.owner_nickname || 'Unknown'} • {sp.members?.length || 0} members
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Link to={`/space/${sp.id}`} className="btn btn-secondary btn-sm">
+                    <ExternalLink size={13} /> Open Space
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={() => handleDeleteSpace(sp)}
+                  >
+                    <Trash2 size={13} /> Delete Space
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(sp.members || []).map((m) => (
+                  <div
+                    key={m.user_id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '8px 12px',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                    }}
+                  >
+                    <div>
+                      <strong>{m.nickname}</strong>{' '}
+                      <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>
+                        @{m.username}
+                      </span>{' '}
+                      {m.role === 'owner' && <span className="badge badge-accent">Owner</span>}
+                    </div>
+
+                    {m.user_id !== user.id && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => handleBlockFromSpace(sp, m)}
+                      >
+                        <Ban size={13} /> Block from Space
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="surface-card" style={{ padding: 20 }}>
+          {data.blocked?.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              No users are currently blocked from any Space.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {data.blocked.map((b) => (
+                <div
+                  key={b.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 12px',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <div>
+                    <strong>{b.nickname}</strong> (@{b.username}) — blocked from{' '}
+                    <strong>{b.space_name}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleUnblock(b)}
+                  >
+                    <Unlock size={13} /> Unblock
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <Modal
+        isOpen={Boolean(renamingUser)}
+        onClose={() => setRenamingUser(null)}
+        title={`Rename ${renamingUser?.nickname || 'User'}`}
+      >
+        <form onSubmit={handleRenameSubmit}>
+          <div className="form-group">
+            <label className="form-label">Nickname</label>
+            <input
+              type="text"
+              className="form-input"
+              value={newNickname}
+              onChange={(e) => setNewNickname(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Username</label>
+            <input
+              type="text"
+              className="form-input"
+              value={newUsername}
+              onChange={(e) => setNewUsername(e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setRenamingUser(null)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
