@@ -552,7 +552,7 @@ CREATE POLICY "Space owners can remove members or users can leave"
 -- SUBJECTS
 CREATE POLICY "Users can view own or space-shared subjects"
   ON public.subjects FOR SELECT TO authenticated
-  USING (public.can_access_subject(id, auth.uid()));
+  USING (owner_id = auth.uid() OR public.can_access_subject(id, auth.uid()));
 
 CREATE POLICY "Users can create own subjects"
   ON public.subjects FOR INSERT TO authenticated
