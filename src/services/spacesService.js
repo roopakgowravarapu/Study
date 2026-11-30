@@ -53,12 +53,41 @@ export async function joinSpaceByCode(spaceCode) {
   const cleanCode = spaceCode.trim().toUpperCase();
   if (!cleanCode) throw new Error('Please enter a Space ID.');
 
-  const { data, error } = await supabase.rpc('join_space_by_code', {
+  const { data, error } = await supabase.rpc('request_join_space_by_code', {
     p_space_code: cleanCode,
   });
 
-  if (error) throw new Error(error.message || 'Could not join Space.');
-  return data;
+  if (error) throw new Error(error.message || 'Could not request to join Space.');
+  return data; // { status: 'joined' | 'pending', space }
+}
+
+export async function getSpaceJoinRequests(spaceId) {
+  const { data, error } = await supabase
+    .from('space_join_requests')
+    .select(
+      `
+      id,
+      space_id,
+      user_id,
+      status,
+      created_at,
+      requester:profiles!space_join_requests_user_id_fkey(id, username, nickname, avatar_url, is_verified)
+    `
+    )
+    .eq('space_id', spaceId)
+    .eq('status', 'pending')
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function respondSpaceJoinRequest(requestId, accept) {
+  const { error } = await supabase.rpc('respond_space_join_request', {
+    p_request_id: requestId,
+    p_accept: accept,
+  });
+  if (error) throw error;
 }
 
 export async function getSpaceDetails(spaceId) {

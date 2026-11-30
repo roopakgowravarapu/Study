@@ -34,7 +34,10 @@ import {
   transferSpaceOwnership,
   deleteSpace,
   getMySpaceUnreadCounts,
+  getSpaceJoinRequests,
+  respondSpaceJoinRequest,
 } from '../services/spacesService';
+import { isHostUser } from '../services/hostService';
 import { supabase } from '../supabase/client';
 
 export default function SpacePage() {
@@ -59,6 +62,7 @@ export default function SpacePage() {
   const [editBanner, setEditBanner] = useState('');
   const [editChatEnabled, setEditChatEnabled] = useState(true);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [joinRequests, setJoinRequests] = useState([]);
   const [transferTarget, setTransferTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -66,10 +70,11 @@ export default function SpacePage() {
     setLoading(true);
     setError('');
     try {
-      const [sp, mems, unreadMap] = await Promise.all([
+      const [sp, mems, unreadMap, reqs] = await Promise.all([
         getSpaceDetails(spaceId),
         getSpaceMembers(spaceId),
         getMySpaceUnreadCounts().catch(() => ({})),
+        getSpaceJoinRequests(spaceId).catch(() => []),
       ]);
       setSpace(sp);
       setMembers(mems);
@@ -78,6 +83,7 @@ export default function SpacePage() {
       setEditBanner(sp.banner_url || '');
       setEditChatEnabled(sp.chat_enabled !== false);
       setUnreadChatCount(unreadMap[spaceId] || 0);
+      setJoinRequests(reqs);
     } catch (err) {
       setError(err.message || 'Space not found or you are not a member.');
     } finally {
@@ -109,6 +115,22 @@ export default function SpacePage() {
   }, [spaceId, user?.id, activeTab]);
 
   const isOwner = Boolean(space && user && space.owner_id === user.id);
+  const canApproveRequests = isOwner || isHostUser(user);
+
+  const handleRespondJoinRequest = async (req, accept) => {
+    try {
+      await respondSpaceJoinRequest(req.id, accept);
+      toast(
+        accept
+          ? `Accepted ${req.requester?.nickname || 'student'} into ${space.name}.`
+          : `Declined ${req.requester?.nickname || 'student'}.`,
+        accept ? 'success' : 'info'
+      );
+      loadSpace();
+    } catch (err) {
+      toast(err.message || 'Could not process join request.', 'error');
+    }
+  };
 
   const filteredMembers = members.filter((m) => {
     const q = searchQuery.trim().toLowerCase();
@@ -332,6 +354,64 @@ export default function SpacePage() {
           </div>
         </div>
       </div>
+
+      {canApproveRequests && joinRequests.length > 0 && (
+        <div className="surface-card" style={{ padding: 18, marginBottom: 20 }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 600 }}>
+            Pending Join Requests ({joinRequests.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {joinRequests.map((req) => (
+              <div
+                key={req.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                  padding: '10px 12px',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Avatar
+                    src={req.requester?.avatar_url}
+                    name={req.requester?.nickname || req.requester?.username}
+                    size={36}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span>{req.requester?.nickname || req.requester?.username}</span>
+                      <VerifiedBadge globalVerified={req.requester?.is_verified} size={14} />
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      @{req.requester?.username}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleRespondJoinRequest(req, true)}
+                  >
+                    <Check size={14} /> Accept
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={() => handleRespondJoinRequest(req, false)}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Space Section Tabs */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>

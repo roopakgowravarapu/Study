@@ -14,6 +14,7 @@ export default function JoinSpaceInvitePage() {
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -25,6 +26,7 @@ export default function JoinSpaceInvitePage() {
       .then(({ data, error: rpcErr }) => {
         if (rpcErr) throw rpcErr;
         setPreview(data);
+        if (data?.already_requested) setRequestSent(true);
       })
       .catch((err) => {
         setError(err.message || 'Invalid or expired Space invitation link.');
@@ -35,9 +37,15 @@ export default function JoinSpaceInvitePage() {
   const handleJoin = async () => {
     setJoining(true);
     try {
-      const space = await joinSpaceByCode(spaceCode);
-      toast(`Joined "${space.name}"!`, 'success');
-      navigate(`/space/${space.id}`, { replace: true });
+      const result = await joinSpaceByCode(spaceCode);
+      const space = result?.space || result;
+      if (result?.status === 'pending') {
+        setRequestSent(true);
+        toast(`Join request sent to ${space.name}'s owner!`, 'info');
+      } else {
+        toast(`Joined "${space.name}"!`, 'success');
+        navigate(`/space/${space.id}`, { replace: true });
+      }
     } catch (err) {
       toast(err.message || 'Could not join Space.', 'error');
     } finally {
@@ -136,6 +144,18 @@ export default function JoinSpaceInvitePage() {
               </Link>
               <Link to="/dashboard" className="btn btn-secondary">
                 Dashboard
+              </Link>
+            </div>
+          ) : requestSent ? (
+            <div>
+              <div className="alert alert-info" style={{ marginBottom: 14 }}>
+                <span>
+                  Your join request has been sent! Waiting for the Space owner or Host to accept
+                  your request.
+                </span>
+              </div>
+              <Link to="/dashboard" className="btn btn-secondary" style={{ width: '100%' }}>
+                Back to Dashboard
               </Link>
             </div>
           ) : (

@@ -327,11 +327,18 @@ export function JoinSpaceModal({ isOpen, onClose, onJoined, initialCode = '' }) 
     setError('');
     setSubmitting(true);
     try {
-      const space = await joinSpaceByCode(spaceCode);
-      toast(`Joined "${space.name}"!`, 'success');
-      setSpaceCode('');
-      onJoined?.(space);
-      onClose();
+      const result = await joinSpaceByCode(spaceCode);
+      const space = result?.space || result;
+      if (result?.status === 'pending') {
+        toast(`Join request sent for "${space.name}"! Waiting for owner approval.`, 'info');
+        setSpaceCode('');
+        onClose();
+      } else {
+        toast(`Joined "${space.name}"!`, 'success');
+        setSpaceCode('');
+        onJoined?.(space);
+        onClose();
+      }
     } catch (err) {
       setError(err.message || 'Could not join Space.');
     } finally {

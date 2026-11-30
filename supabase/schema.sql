@@ -187,6 +187,28 @@ CREATE TABLE IF NOT EXISTS public.space_messages (
 
 CREATE INDEX IF NOT EXISTS idx_space_messages_space_created ON public.space_messages(space_id, created_at ASC);
 
+-- Space Join Requests (requires Space owner or Host approval to join)
+CREATE TABLE IF NOT EXISTS public.space_join_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (space_id, user_id)
+);
+
+ALTER TABLE public.space_join_requests ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Requester, space owner, or host can view join requests"
+  ON public.space_join_requests FOR SELECT TO authenticated
+  USING (
+    user_id = auth.uid()
+    OR public.is_space_owner(space_id, auth.uid())
+    OR public.is_host()
+  );
+
+GRANT ALL PRIVILEGES ON TABLE public.space_join_requests TO authenticated;
+
 -- ============================================================================
 -- 2. INDEXES FOR PERFORMANCE
 -- ============================================================================
@@ -1272,3 +1294,183 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.mark_space_chat_read(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_space_unread_counts() TO authenticated;
+
+-- Update invite preview to include pending join request status
+CREATE OR REPLACE FUNCTION public.get_space_invite_preview(p_space_code text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space public.spaces;
+  v_owner_nickname text;
+  v_member_count int;
+  v_already_member boolean := false;
+  v_is_blocked boolean := false;
+  v_already_requested boolean := false;
+BEGIN
+  SELECT * INTO v_space
+  FROM public.spaces
+  WHERE upper(space_code) = upper(trim(p_space_code));
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Space not found or the invitation link is invalid.';
+  END IF;
+
+  SELECT nickname INTO v_owner_nickname FROM public.profiles WHERE id = v_space.owner_id;
+  SELECT count(*)::int INTO v_member_count FROM public.space_members WHERE space_id = v_space.id;
+
+  IF v_user_id IS NOT NULL THEN
+    SELECT EXISTS(
+      SELECT 1 FROM public.space_members WHERE space_id = v_space.id AND user_id = v_user_id
+    ) INTO v_already_member;
+
+    SELECT EXISTS(
+      SELECT 1 FROM public.space_blocked_users WHERE space_id = v_space.id AND user_id = v_user_id
+    ) INTO v_is_blocked;
+
+    SELECT EXISTS(
+      SELECT 1 FROM public.space_join_requests WHERE space_id = v_space.id AND user_id = v_user_id AND status = 'pending'
+    ) INTO v_already_requested;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_space.id,
+    'name', v_space.name,
+    'description', v_space.description,
+    'space_code', v_space.space_code,
+    'banner_url', v_space.banner_url,
+    'owner_nickname', coalesce(v_owner_nickname, 'Host'),
+    'member_count', v_member_count,
+    'already_member', v_already_member,
+    'is_blocked', v_is_blocked,
+    'already_requested', v_already_requested
+  );
+END;
+$$;
+
+-- Request to join a Space by code (Host enters immediately; others wait for Space owner/Host approval)
+CREATE OR REPLACE FUNCTION public.request_join_space_by_code(p_space_code text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_space public.spaces;
+  v_requester_nickname text;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT * INTO v_space
+  FROM public.spaces
+  WHERE upper(space_code) = upper(trim(p_space_code));
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Space not found. Please verify the Space ID.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.space_blocked_users
+    WHERE space_id = v_space.id AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'You are blocked from joining this Space.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.space_members
+    WHERE space_id = v_space.id AND user_id = v_user_id
+  ) THEN
+    RETURN jsonb_build_object('status', 'joined', 'space', row_to_json(v_space));
+  END IF;
+
+  -- Platform Host joins directly without waiting
+  IF public.is_host() THEN
+    INSERT INTO public.space_members (space_id, user_id, role)
+    VALUES (v_space.id, v_user_id, 'member')
+    ON CONFLICT (space_id, user_id) DO NOTHING;
+    RETURN jsonb_build_object('status', 'joined', 'space', row_to_json(v_space));
+  END IF;
+
+  INSERT INTO public.space_join_requests (space_id, user_id, status)
+  VALUES (v_space.id, v_user_id, 'pending')
+  ON CONFLICT (space_id, user_id) DO UPDATE SET status = 'pending', created_at = now();
+
+  SELECT nickname INTO v_requester_nickname FROM public.profiles WHERE id = v_user_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    v_space.owner_id,
+    v_user_id,
+    'space_join_request',
+    'New Space Join Request',
+    coalesce(v_requester_nickname, 'A student') || ' requested to join ' || v_space.name,
+    '/space/' || v_space.id
+  );
+
+  RETURN jsonb_build_object('status', 'pending', 'space', row_to_json(v_space));
+END;
+$$;
+
+-- Space Owner or Platform Host accepts or declines a join request
+CREATE OR REPLACE FUNCTION public.respond_space_join_request(p_request_id uuid, p_accept boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_req public.space_join_requests;
+  v_space_name text;
+BEGIN
+  SELECT * INTO v_req FROM public.space_join_requests WHERE id = p_request_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Join request not found or already handled.';
+  END IF;
+
+  IF NOT (public.is_space_owner(v_req.space_id, auth.uid()) OR public.is_host()) THEN
+    RAISE EXCEPTION 'Only the Space owner or Host can approve or decline requests.';
+  END IF;
+
+  SELECT name INTO v_space_name FROM public.spaces WHERE id = v_req.space_id;
+
+  IF p_accept THEN
+    INSERT INTO public.space_members (space_id, user_id, role)
+    VALUES (v_req.space_id, v_req.user_id, 'member')
+    ON CONFLICT (space_id, user_id) DO NOTHING;
+
+    DELETE FROM public.space_join_requests WHERE id = p_request_id;
+
+    INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+    VALUES (
+      v_req.user_id,
+      auth.uid(),
+      'space_join_accepted',
+      'Space Request Accepted',
+      'Your request to join ' || coalesce(v_space_name, 'the Space') || ' was accepted!',
+      '/space/' || v_req.space_id
+    );
+  ELSE
+    DELETE FROM public.space_join_requests WHERE id = p_request_id;
+
+    INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+    VALUES (
+      v_req.user_id,
+      auth.uid(),
+      'space_join_declined',
+      'Space Request Declined',
+      'Your request to join ' || coalesce(v_space_name, 'the Space') || ' was declined.',
+      '/dashboard'
+    );
+  END IF;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.request_join_space_by_code(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.respond_space_join_request(uuid, boolean) TO authenticated;
