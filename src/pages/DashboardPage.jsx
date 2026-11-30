@@ -27,7 +27,7 @@ import {
   deleteSpaceExamCountdown,
 } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
-import { getCached, setCached } from '../utils/cache';
+import { getCached, getLocalCached, setLocalCached } from '../utils/cache';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { ExamCountdownStrip } from '../components/ExamCountdown';
@@ -51,11 +51,13 @@ export default function DashboardPage() {
 
   const loadWorkspace = useCallback(async () => {
     if (!user) return;
-    const cachedSubjs = getCached(`my_subjects:${user.id}`, 300000);
-    const cachedSps = getCached(`my_spaces:${user.id}`, 300000);
+    const cachedSubjs = getLocalCached(`my_subjects:${user.id}`);
+    const cachedSps = getLocalCached(`my_spaces:${user.id}`);
+    const cachedCdns = getLocalCached(`my_countdowns:${user.id}`);
     if (cachedSubjs && cachedSps) {
       setSubjects(cachedSubjs);
       setSpaces(cachedSps);
+      if (cachedCdns) setExamCountdowns(cachedCdns);
       setLoading(false);
     } else {
       setLoading(true);
@@ -69,7 +71,9 @@ export default function DashboardPage() {
       ]);
       setSubjects(mySubjects);
       setSpaces(mySpaces);
-      setCached(`my_spaces:${user.id}`, mySpaces);
+      setLocalCached(`my_subjects:${user.id}`, mySubjects);
+      setLocalCached(`my_spaces:${user.id}`, mySpaces);
+      setLocalCached(`my_countdowns:${user.id}`, cdns);
       setSpaceUnreadMap(unreadMap);
       setExamCountdowns(cdns);
     } catch (err) {

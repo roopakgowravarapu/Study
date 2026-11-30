@@ -26,3 +26,30 @@ export function invalidateCache(prefix = '') {
     }
   }
 }
+
+export function getLocalCached(key, maxAgeMs = 86400000) {
+  const mem = getCached(key, maxAgeMs);
+  if (mem !== null) return mem;
+  try {
+    const raw = localStorage.getItem(`ss_cache_${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.ts > maxAgeMs) {
+      localStorage.removeItem(`ss_cache_${key}`);
+      return null;
+    }
+    store.set(key, parsed);
+    return parsed.value;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalCached(key, value) {
+  setCached(key, value);
+  try {
+    localStorage.setItem(`ss_cache_${key}`, JSON.stringify({ value, ts: Date.now() }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}

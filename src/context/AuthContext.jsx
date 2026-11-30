@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
+import { getLocalCached, setLocalCached } from '../utils/cache';
 
 const AuthContext = createContext(null);
 
@@ -28,6 +29,7 @@ export function AuthProvider({ children }) {
 
       if (!error && data) {
         setProfile(data);
+        setLocalCached(`profile:${userId}`, data);
         applyTheme(data.theme);
         return data;
       }
@@ -44,24 +46,36 @@ export function AuthProvider({ children }) {
 
     let mounted = true;
 
-    supabase.auth.getSession().then(async ({ data: { session: initialSession } }) => {
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
       if (!mounted) return;
       setSession(initialSession);
       setUser(initialSession?.user ?? null);
+
       if (initialSession?.user) {
-        await fetchProfile(initialSession.user.id);
+        const cachedProf = getLocalCached(`profile:${initialSession.user.id}`);
+        if (cachedProf) {
+          setProfile(cachedProf);
+          applyTheme(cachedProf.theme);
+        }
+        // Refresh profile in background so UI renders immediately
+        fetchProfile(initialSession.user.id);
       }
       setLoading(false);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (!mounted) return;
       setSession(newSession);
       setUser(newSession?.user ?? null);
       if (newSession?.user) {
-        await fetchProfile(newSession.user.id);
+        const cachedProf = getLocalCached(`profile:${newSession.user.id}`);
+        if (cachedProf) {
+          setProfile(cachedProf);
+          applyTheme(cachedProf.theme);
+        }
+        fetchProfile(newSession.user.id);
       } else {
         setProfile(null);
         applyTheme('light');
