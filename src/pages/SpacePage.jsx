@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Trash2,
   FolderOpen,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -21,6 +22,7 @@ import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
 import BannerPicker from '../components/BannerPicker';
 import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
+import SpaceChat from '../components/SpaceChat';
 import { getBannerUrl } from '../utils/banners';
 import {
   getSpaceDetails,
@@ -304,7 +306,7 @@ export default function SpacePage() {
       </div>
 
       {/* Space Section Tabs */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
         <button
           type="button"
           className={`btn btn-sm ${activeTab === 'members' ? 'btn-primary' : 'btn-secondary'}`}
@@ -319,10 +321,19 @@ export default function SpacePage() {
         >
           <FolderOpen size={15} /> Common Resources
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'chat' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('chat')}
+        >
+          <MessageSquare size={15} /> Space Chat
+        </button>
       </div>
 
       {activeTab === 'common' ? (
         <SpaceCommonExplorer spaceId={space.id} isSpaceOwner={isOwner} />
+      ) : activeTab === 'chat' ? (
+        <SpaceChat spaceId={space.id} isSpaceOwner={isOwner} />
       ) : (
         <>
           {/* Members Header & Search */}

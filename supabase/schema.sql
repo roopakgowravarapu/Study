@@ -171,6 +171,17 @@ CREATE TABLE IF NOT EXISTS public.space_blocked_users (
   UNIQUE (space_id, user_id)
 );
 
+-- Space Chat Messages (WhatsApp-style real-time Space chat)
+CREATE TABLE IF NOT EXISTS public.space_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  sender_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  content text NOT NULL CHECK (char_length(trim(content)) >= 1 AND char_length(content) <= 2000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_space_messages_space_created ON public.space_messages(space_id, created_at ASC);
+
 -- ============================================================================
 -- 2. INDEXES FOR PERFORMANCE
 -- ============================================================================
@@ -1141,3 +1152,34 @@ GRANT EXECUTE ON FUNCTION public.host_delete_user(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.host_block_user_from_space(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.host_unblock_user_from_space(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.host_delete_space(uuid) TO authenticated;
+
+-- ============================================================================
+-- 10. SPACE CHAT RLS & REALTIME
+-- ============================================================================
+
+ALTER TABLE public.space_messages ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Space members can view chat messages"
+  ON public.space_messages FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()) OR public.is_host());
+
+CREATE POLICY "Space members can send chat messages"
+  ON public.space_messages FOR INSERT TO authenticated
+  WITH CHECK (sender_id = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Sender, space owner, or host can delete chat messages"
+  ON public.space_messages FOR DELETE TO authenticated
+  USING (
+    sender_id = auth.uid()
+    OR public.is_space_owner(space_id, auth.uid())
+    OR public.is_host()
+  );
+
+GRANT ALL PRIVILEGES ON TABLE public.space_messages TO authenticated;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.space_messages;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;

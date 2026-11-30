@@ -422,3 +422,49 @@ export async function downloadSpaceCommonResource(resource) {
   link.click();
   document.body.removeChild(link);
 }
+
+// ============================================================================
+// SPACE CHAT MESSAGES
+// ============================================================================
+
+export async function getSpaceMessages(spaceId) {
+  const { data, error } = await supabase
+    .from('space_messages')
+    .select(
+      `
+      *,
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .eq('space_id', spaceId)
+    .order('created_at', { ascending: true })
+    .limit(200);
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function sendSpaceMessage({ spaceId, senderId, content }) {
+  const { data, error } = await supabase
+    .from('space_messages')
+    .insert({
+      space_id: spaceId,
+      sender_id: senderId,
+      content: content.trim(),
+    })
+    .select(
+      `
+      *,
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url)
+    `
+    )
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteSpaceMessage(messageId) {
+  const { error } = await supabase.from('space_messages').delete().eq('id', messageId);
+  if (error) throw error;
+}
