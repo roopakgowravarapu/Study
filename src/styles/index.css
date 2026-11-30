@@ -1016,3 +1016,47 @@ button {
   align-items: center;
   justify-content: center;
 }
+
+.dropzone-area {
+  position: relative;
+  border-radius: var(--radius-lg);
+  transition: background-color 0.15s ease;
+}
+
+.dropzone-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background-color: rgba(37, 99, 235, 0.12);
+  backdrop-filter: blur(2px);
+  border: 2px dashed var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dropzone-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  padding: 24px 36px;
+  text-align: center;
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-dropzone {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 24px 16px;
+  text-align: center;
+  cursor: pointer;
+  background-color: var(--bg-app);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.modal-dropzone.active,
+.modal-dropzone:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-subtle);
+}

@@ -75,6 +75,8 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [isDraggingPage, setIsDraggingPage] = useState(false);
+  const [isDraggingModal, setIsDraggingModal] = useState(false);
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkTitle, setLinkTitle] = useState('');
@@ -229,13 +231,12 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
     }
   };
 
-  const handleUploadFiles = async (e) => {
-    e.preventDefault();
-    if (!selectedFiles.length) return;
+  const uploadFilesList = async (files) => {
+    if (!files.length || !isOwner) return;
     setUploading(true);
     let successCount = 0;
     try {
-      for (const file of selectedFiles) {
+      for (const file of files) {
         await uploadFileResource({
           file,
           ownerId: user.id,
@@ -253,6 +254,11 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleUploadFiles = async (e) => {
+    e.preventDefault();
+    await uploadFilesList(selectedFiles);
   };
 
   const handleAddLink = async (e) => {
@@ -379,7 +385,37 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   }
 
   return (
-    <div>
+    <div
+      className="dropzone-area"
+      onDragOver={(e) => {
+        if (!isOwner) return;
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          setIsDraggingPage(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!isOwner) return;
+        if (e.currentTarget === e.target) setIsDraggingPage(false);
+      }}
+      onDrop={(e) => {
+        if (!isOwner) return;
+        e.preventDefault();
+        setIsDraggingPage(false);
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length > 0) uploadFilesList(dropped);
+      }}
+    >
+      {isDraggingPage && (
+        <div className="dropzone-overlay">
+          <div className="dropzone-card">
+            <Upload size={28} color="var(--accent)" style={{ marginBottom: 8 }} />
+            <div style={{ fontWeight: 600, fontSize: 16 }}>
+              Drop files to upload to {currentFolderId ? 'this folder' : subject.name}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Breadcrumbs */}
       <nav className="breadcrumbs" aria-label="Breadcrumb">
         <Link to="/dashboard" className="breadcrumb-item">
@@ -920,15 +956,36 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       >
         <form onSubmit={handleUploadFiles}>
           <div className="form-group">
-            <label className="form-label">Select Files (PDF, DOC, DOCX, PPT, PPTX, Images, TXT)</label>
-            <input
-              type="file"
-              className="form-input"
-              multiple
-              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.gif"
-              onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-              required
-            />
+            <label className="form-label">Drag &amp; Drop or Select Files</label>
+            <label
+              className={`modal-dropzone ${isDraggingModal ? 'active' : ''}`}
+              style={{ display: 'block' }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingModal(true);
+              }}
+              onDragLeave={() => setIsDraggingModal(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingModal(false);
+                const dropped = Array.from(e.dataTransfer?.files || []);
+                if (dropped.length > 0) setSelectedFiles(dropped);
+              }}
+            >
+              <Upload size={22} color="var(--accent)" style={{ marginBottom: 6 }} />
+              <div style={{ fontWeight: 500, fontSize: 13.5 }}>
+                {selectedFiles.length > 0
+                  ? `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} selected: ${selectedFiles.map((f) => f.name).join(', ')}`
+                  : 'Drag and drop files here, or click to browse'}
+              </div>
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.gif"
+                onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                style={{ display: 'none' }}
+              />
+            </label>
             <span className="form-hint">Max 50 MB per file. Stored securely in private cloud storage.</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -939,7 +996,11 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
             >
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={uploading}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={uploading || selectedFiles.length === 0}
+            >
               {uploading ? 'Uploading...' : 'Upload'}
             </button>
           </div>

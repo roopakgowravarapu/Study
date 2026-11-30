@@ -58,6 +58,8 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [isDraggingPage, setIsDraggingPage] = useState(false);
+  const [isDraggingModal, setIsDraggingModal] = useState(false);
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkTitle, setLinkTitle] = useState('');
@@ -156,13 +158,12 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
     }
   };
 
-  const handleUploadFiles = async (e) => {
-    e.preventDefault();
-    if (!selectedFiles.length) return;
+  const uploadCommonFilesList = async (files) => {
+    if (!files.length) return;
     setUploading(true);
     let count = 0;
     try {
-      for (const file of selectedFiles) {
+      for (const file of files) {
         await uploadSpaceCommonFile({
           file,
           userId: user.id,
@@ -180,6 +181,11 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleUploadFiles = async (e) => {
+    e.preventDefault();
+    await uploadCommonFilesList(selectedFiles);
   };
 
   const handleAddLink = async (e) => {
@@ -271,7 +277,34 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   }
 
   return (
-    <div>
+    <div
+      className="dropzone-area"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          setIsDraggingPage(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingPage(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingPage(false);
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length > 0) uploadCommonFilesList(dropped);
+      }}
+    >
+      {isDraggingPage && (
+        <div className="dropzone-overlay">
+          <div className="dropzone-card">
+            <Upload size={28} color="var(--accent)" style={{ marginBottom: 8 }} />
+            <div style={{ fontWeight: 600, fontSize: 16 }}>
+              Drop files to upload to Common Resources
+            </div>
+          </div>
+        </div>
+      )}
       <div className="alert alert-info" style={{ marginBottom: 16 }}>
         <span>
           <strong>Common Space Folder:</strong> Any member can upload files, create folders, or add
@@ -608,22 +641,47 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
       >
         <form onSubmit={handleUploadFiles}>
           <div className="form-group">
-            <label className="form-label">Select Files</label>
-            <input
-              type="file"
-              className="form-input"
-              multiple
-              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.gif"
-              onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-              required
-            />
+            <label className="form-label">Drag &amp; Drop or Select Files</label>
+            <label
+              className={`modal-dropzone ${isDraggingModal ? 'active' : ''}`}
+              style={{ display: 'block' }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingModal(true);
+              }}
+              onDragLeave={() => setIsDraggingModal(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingModal(false);
+                const dropped = Array.from(e.dataTransfer?.files || []);
+                if (dropped.length > 0) setSelectedFiles(dropped);
+              }}
+            >
+              <Upload size={22} color="var(--accent)" style={{ marginBottom: 6 }} />
+              <div style={{ fontWeight: 500, fontSize: 13.5 }}>
+                {selectedFiles.length > 0
+                  ? `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} selected: ${selectedFiles.map((f) => f.name).join(', ')}`
+                  : 'Drag and drop files here, or click to browse'}
+              </div>
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.gif"
+                onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                style={{ display: 'none' }}
+              />
+            </label>
             <span className="form-hint">All Space members (including future members) can access these files.</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn btn-secondary" onClick={() => setUploadModalOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={uploading}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={uploading || selectedFiles.length === 0}
+            >
               {uploading ? 'Uploading...' : 'Upload'}
             </button>
           </div>
