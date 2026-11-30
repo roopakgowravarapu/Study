@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
+import VerifiedBadge from './VerifiedBadge';
 import {
   getSpaceCommonFolders,
   createSpaceCommonFolder,
@@ -521,7 +522,10 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
                       {isLink ? 'URL' : formatFileSize(res.file_size)}
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>
-                      {res.uploader?.nickname || res.uploader?.username || 'Member'}
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {res.uploader?.nickname || res.uploader?.username || 'Member'}
+                        <VerifiedBadge globalVerified={res.uploader?.is_verified} size={13} />
+                      </span>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{formatDate(res.created_at)}</td>
                     <td>

@@ -21,6 +21,7 @@ import { getMySubjects, deleteSubject } from '../services/subjectsService';
 import { getMySpaces, leaveSpace, getMySpaceUnreadCounts } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
+import VerifiedBadge from '../components/VerifiedBadge';
 
 export default function DashboardPage() {
   const { user, profile } = useAuth();
@@ -135,8 +136,19 @@ export default function DashboardPage() {
         }}
       >
         <div>
-          <p style={{ margin: '0 0 4px', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            Welcome back, <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
+          <p
+            style={{
+              margin: '0 0 4px',
+              fontSize: 13.5,
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <span>Welcome back,</span>
+            <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
+            <VerifiedBadge globalVerified={profile?.is_verified} size={15} />
           </p>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>
             My Workspace
@@ -299,8 +311,13 @@ export default function DashboardPage() {
 
                     <div className="classroom-card-banner-bottom">
                       <h3 className="classroom-card-title">{item.name}</h3>
-                      <p className="classroom-card-subtitle">
-                        {item.owner?.nickname || profile?.nickname || 'You'} — Personal
+                      <p
+                        className="classroom-card-subtitle"
+                        style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                      >
+                        <span>{item.owner?.nickname || profile?.nickname || 'You'}</span>
+                        <VerifiedBadge globalVerified={item.owner?.is_verified ?? profile?.is_verified} size={13} />
+                        <span>— Personal</span>
                       </p>
                     </div>
                   </div>
@@ -407,8 +424,13 @@ export default function DashboardPage() {
 
                   <div className="classroom-card-banner-bottom">
                     <h3 className="classroom-card-title">{item.name}</h3>
-                    <p className="classroom-card-subtitle">
-                      Created by {item.owner?.nickname || 'Member'} — Space
+                    <p
+                      className="classroom-card-subtitle"
+                      style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <span>Created by {item.owner?.nickname || 'Member'}</span>
+                      <VerifiedBadge globalVerified={item.owner?.is_verified} size={13} />
+                      <span>— Space</span>
                     </p>
                   </div>
                 </div>

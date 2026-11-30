@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase/client';
 import { isHostUser } from '../services/hostService';
 import Avatar from '../components/Avatar';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
 
 export default function AppLayout() {
@@ -269,6 +270,7 @@ export default function AppLayout() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Users size={13} />
               <span>@{profile?.username || 'student'}</span>
+              <VerifiedBadge globalVerified={profile?.is_verified} size={13} />
             </div>
           </div>
         </aside>

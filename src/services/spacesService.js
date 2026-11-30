@@ -11,7 +11,7 @@ export async function getMySpaces(userId) {
       joined_at,
       space:spaces(
         *,
-        owner:profiles!spaces_owner_id_fkey(id, username, nickname, avatar_url)
+        owner:profiles!spaces_owner_id_fkey(id, username, nickname, avatar_url, is_verified)
       )
     `
     )
@@ -290,7 +290,7 @@ export async function getSpaceCommonResources(spaceId) {
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .eq('space_id', spaceId)
@@ -335,7 +335,7 @@ export async function uploadSpaceCommonFile({ file, userId, spaceId, folderId })
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .single();
@@ -370,7 +370,7 @@ export async function addSpaceCommonLink({ title, url, userId, spaceId, folderId
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .single();

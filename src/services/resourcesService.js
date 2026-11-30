@@ -8,7 +8,7 @@ export async function getResourcesBySubject(subjectId) {
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .eq('subject_id', subjectId)
@@ -53,7 +53,7 @@ export async function uploadFileResource({ file, ownerId, subjectId, folderId })
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .single();
@@ -89,7 +89,7 @@ export async function addLinkResource({ title, url, ownerId, subjectId, folderId
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .single();

@@ -7,7 +7,7 @@ export async function getMySubjects(userId) {
     .select(
       `
       *,
-      owner:profiles!subjects_owner_id_fkey(id, username, nickname, avatar_url),
+      owner:profiles!subjects_owner_id_fkey(id, username, nickname, avatar_url, is_verified),
       shares:subject_space_shares(space_id, space:spaces(id, name, space_code))
     `
     )
@@ -24,7 +24,7 @@ export async function getSubjectById(subjectId) {
     .select(
       `
       *,
-      owner:profiles!subjects_owner_id_fkey(id, username, nickname, avatar_url)
+      owner:profiles!subjects_owner_id_fkey(id, username, nickname, avatar_url, is_verified)
     `
     )
     .eq('id', subjectId)

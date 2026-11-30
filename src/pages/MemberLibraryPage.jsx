@@ -5,6 +5,7 @@ import { supabase } from '../supabase/client';
 import { getSpaceDetails, getMemberSharedSubjectsInSpace } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
 import Avatar from '../components/Avatar';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 
 export default function MemberLibraryPage() {
@@ -95,8 +96,9 @@ export default function MemberLibraryPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <Avatar src={memberProfile.avatar_url} name={memberProfile.nickname} size={52} />
           <div>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>
-              {memberProfile.nickname}&apos;s Resources
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{memberProfile.nickname}&apos;s Resources</span>
+              <VerifiedBadge globalVerified={memberProfile.is_verified} size={18} />
             </h1>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               @{memberProfile.username} • Shared in <strong>{space.name}</strong>

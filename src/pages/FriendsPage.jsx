@@ -3,6 +3,7 @@ import { Search, UserPlus, Check, X, UserMinus, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
+import VerifiedBadge from '../components/VerifiedBadge';
 import {
   searchUsersByUsername,
   getFriendsAndRequests,
@@ -170,7 +171,10 @@ export default function FriendsPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Avatar src={u.avatar_url} name={u.nickname} size={36} />
                     <div>
-                      <div style={{ fontWeight: 600 }}>{u.nickname}</div>
+                      <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span>{u.nickname}</span>
+                        <VerifiedBadge globalVerified={u.is_verified} size={14} />
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{u.username}</div>
                     </div>
                   </div>
@@ -273,7 +277,10 @@ export default function FriendsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <Avatar src={friend.avatar_url} name={friend.nickname} size={44} />
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontWeight: 600 }}>{friend.nickname}</div>
+                    <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span>{friend.nickname}</span>
+                      <VerifiedBadge globalVerified={friend.is_verified} size={14} />
+                    </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                       @{friend.username}
                     </div>
