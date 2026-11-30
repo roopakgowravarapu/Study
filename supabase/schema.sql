@@ -744,3 +744,12 @@ CREATE POLICY "Public media: owner can delete own media"
     bucket_id = 'public-media'
     AND auth.uid()::text = (storage.foldername(name))[1]
   );
+
+-- ============================================================================
+-- 8. TABLE, SEQUENCE & FUNCTION GRANTS (required alongside RLS policies)
+-- ============================================================================
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
