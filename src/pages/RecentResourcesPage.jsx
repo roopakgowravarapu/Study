@@ -7,7 +7,7 @@ import {
   getPreviewSignedUrl,
   downloadFileResource,
 } from '../services/resourcesService';
-import { formatDate, formatFileSize, getFileCategory } from '../utils/formatters';
+import { formatDate, formatFileSize, getFileCategory, isOfficeDocument } from '../utils/formatters';
 
 export default function RecentResourcesPage() {
   const { user } = useAuth();
@@ -47,7 +47,11 @@ export default function RecentResourcesPage() {
   const handlePreview = async (res) => {
     try {
       const url = await getPreviewSignedUrl(res, user.id);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      const targetUrl =
+        res.resource_type === 'file' && isOfficeDocument(res.mime_type, res.file_name)
+          ? `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+          : url;
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       toast(err.message || 'Preview failed.', 'error');
     }

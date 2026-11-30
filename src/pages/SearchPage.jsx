@@ -6,7 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { globalSearch } from '../services/socialService';
 import { getPreviewSignedUrl, downloadFileResource } from '../services/resourcesService';
 import Avatar from '../components/Avatar';
-import { formatDate, getFileCategory } from '../utils/formatters';
+import { formatDate, getFileCategory, isOfficeDocument } from '../utils/formatters';
 
 export default function SearchPage() {
   const { user } = useAuth();
@@ -44,7 +44,11 @@ export default function SearchPage() {
   const handlePreview = async (res) => {
     try {
       const url = await getPreviewSignedUrl(res, user.id);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      const targetUrl =
+        res.resource_type === 'file' && isOfficeDocument(res.mime_type, res.file_name)
+          ? `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+          : url;
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       toast(err.message || 'Unable to preview.', 'error');
     }

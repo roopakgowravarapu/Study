@@ -67,6 +67,17 @@ export function isBrowserPreviewable(mimeType = '', fileName = '') {
   return false;
 }
 
+export function isOfficeDocument(mimeType = '', fileName = '') {
+  const lower = fileName.toLowerCase();
+  return (
+    /\.(docx?|pptx?|xlsx?)$/.test(lower) ||
+    mimeType.includes('wordprocessingml') ||
+    mimeType.includes('presentationml') ||
+    mimeType.includes('msword') ||
+    mimeType.includes('ms-powerpoint')
+  );
+}
+
 export function getFileCategory(resource) {
   if (resource.resource_type === 'link') return 'Link';
   const name = (resource.file_name || '').toLowerCase();

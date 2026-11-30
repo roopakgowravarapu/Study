@@ -48,6 +48,7 @@ import {
   formatFileSize,
   getFileCategory,
   isBrowserPreviewable,
+  isOfficeDocument,
 } from '../utils/formatters';
 import { getBannerUrl } from '../utils/banners';
 
@@ -323,14 +324,20 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       return;
     }
 
-    if (!isBrowserPreviewable(res.mime_type, res.file_name)) {
+    const nativePreview = isBrowserPreviewable(res.mime_type, res.file_name);
+    const officePreview = isOfficeDocument(res.mime_type, res.file_name);
+
+    if (!nativePreview && !officePreview) {
       setPreviewFallbackResource(res);
       return;
     }
 
     try {
       const signedUrl = await getPreviewSignedUrl(res, user.id);
-      window.open(signedUrl, '_blank', 'noopener,noreferrer');
+      const targetUrl = officePreview
+        ? `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(signedUrl)}`
+        : signedUrl;
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       toast(err.message || 'Preview failed.', 'error');
     }
