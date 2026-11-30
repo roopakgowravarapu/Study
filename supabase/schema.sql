@@ -187,6 +187,19 @@ CREATE TABLE IF NOT EXISTS public.space_messages (
 
 CREATE INDEX IF NOT EXISTS idx_space_messages_space_created ON public.space_messages(space_id, created_at ASC);
 
+-- Direct Messages (1-on-1 WhatsApp-style chat; 1 message allowed before friend request accepted)
+CREATE TABLE IF NOT EXISTS public.direct_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  receiver_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  content text NOT NULL CHECK (char_length(trim(content)) >= 1 AND char_length(content) <= 2000),
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (sender_id <> receiver_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_direct_messages_pair ON public.direct_messages(sender_id, receiver_id, created_at ASC);
+
 -- Space Join Requests (requires Space owner or Host approval to join)
 CREATE TABLE IF NOT EXISTS public.space_join_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1474,3 +1487,100 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.request_join_space_by_code(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.respond_space_join_request(uuid, boolean) TO authenticated;
+
+-- ============================================================================
+-- 11. DIRECT MESSAGES (1-on-1 Chat with 1-Message Pre-Friend Limit)
+-- ============================================================================
+
+ALTER TABLE public.direct_messages ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own direct messages"
+  ON public.direct_messages FOR SELECT TO authenticated
+  USING (sender_id = auth.uid() OR receiver_id = auth.uid());
+
+CREATE POLICY "Receivers can mark direct messages read"
+  ON public.direct_messages FOR UPDATE TO authenticated
+  USING (receiver_id = auth.uid()) WITH CHECK (receiver_id = auth.uid());
+
+CREATE POLICY "Senders can delete their own direct messages"
+  ON public.direct_messages FOR DELETE TO authenticated
+  USING (sender_id = auth.uid());
+
+GRANT ALL PRIVILEGES ON TABLE public.direct_messages TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.are_friends(p_user_a uuid, p_user_b uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.friendships
+    WHERE user_one_id = LEAST(p_user_a, p_user_b)
+      AND user_two_id = GREATEST(p_user_a, p_user_b)
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.send_direct_message(p_receiver_id uuid, p_content text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_sender_id uuid := auth.uid();
+  v_is_friend boolean;
+  v_sent_count int;
+  v_msg public.direct_messages;
+  v_sender_nickname text;
+BEGIN
+  IF v_sender_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF p_receiver_id = v_sender_id THEN
+    RAISE EXCEPTION 'You cannot message yourself.';
+  END IF;
+
+  v_is_friend := public.are_friends(v_sender_id, p_receiver_id);
+
+  IF NOT v_is_friend THEN
+    SELECT count(*)::int INTO v_sent_count
+    FROM public.direct_messages
+    WHERE sender_id = v_sender_id AND receiver_id = p_receiver_id;
+
+    IF v_sent_count >= 1 THEN
+      RAISE EXCEPTION 'You can send more messages after your friend request is accepted.';
+    END IF;
+  END IF;
+
+  INSERT INTO public.direct_messages (sender_id, receiver_id, content)
+  VALUES (v_sender_id, p_receiver_id, trim(p_content))
+  RETURNING * INTO v_msg;
+
+  SELECT nickname INTO v_sender_nickname FROM public.profiles WHERE id = v_sender_id;
+
+  INSERT INTO public.notifications (user_id, actor_id, type, title, message, link)
+  VALUES (
+    p_receiver_id,
+    v_sender_id,
+    'direct_message',
+    'New Message from ' || coalesce(v_sender_nickname, 'a student'),
+    left(trim(p_content), 120),
+    '/friends'
+  );
+
+  RETURN row_to_json(v_msg)::jsonb;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.are_friends(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.send_direct_message(uuid, text) TO authenticated;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.direct_messages;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;

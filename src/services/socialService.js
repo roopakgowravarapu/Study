@@ -189,3 +189,44 @@ export async function globalSearch(query, userId) {
     members: membersRes.data || [],
   };
 }
+
+// ============================================================================
+// DIRECT MESSAGES (1-on-1 Chat)
+// ============================================================================
+
+export async function getDirectMessages(currentUserId, otherUserId) {
+  const { data, error } = await supabase
+    .from('direct_messages')
+    .select('*')
+    .or(
+      `and(sender_id.eq.${currentUserId},receiver_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},receiver_id.eq.${currentUserId})`
+    )
+    .order('created_at', { ascending: true })
+    .limit(200);
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function sendDirectMessage(receiverId, content) {
+  const { data, error } = await supabase.rpc('send_direct_message', {
+    p_receiver_id: receiverId,
+    p_content: content.trim(),
+  });
+  if (error) throw new Error(error.message || 'Could not send message.');
+  return data;
+}
+
+export async function markDirectMessagesRead(currentUserId, otherUserId) {
+  await supabase
+    .from('direct_messages')
+    .update({ is_read: true })
+    .eq('sender_id', otherUserId)
+    .eq('receiver_id', currentUserId)
+    .eq('is_read', false);
+}
+
+export async function deleteDirectMessage(messageId) {
+  const { error } = await supabase.from('direct_messages').delete().eq('id', messageId);
+  if (error) throw error;
+}

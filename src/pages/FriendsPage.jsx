@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Search, UserPlus, Check, X, UserMinus, Users } from 'lucide-react';
+import { Search, UserPlus, Check, X, UserMinus, Users, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import DirectChatModal from '../components/DirectChatModal';
 import {
   searchUsersByUsername,
   getFriendsAndRequests,
@@ -24,6 +25,7 @@ export default function FriendsPage() {
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [chatTarget, setChatTarget] = useState(null);
 
   const loadFriends = useCallback(async () => {
     if (!user) return;
@@ -43,6 +45,28 @@ export default function FriendsPage() {
   useEffect(() => {
     loadFriends();
   }, [loadFriends]);
+
+  // Live search recommendations as the user types
+  useEffect(() => {
+    if (!user) return;
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const results = await searchUsersByUsername(q, user.id);
+        setSearchResults(results);
+      } catch {
+        // Ignore transient search error while typing
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery, user]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
@@ -179,27 +203,36 @@ export default function FriendsPage() {
                     </div>
                   </div>
 
-                  {isFriend ? (
-                    <span className="badge badge-success">Friends</span>
-                  ) : sentReq ? (
-                    <span className="badge">Request Sent</span>
-                  ) : receivedReq ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleAccept(receivedReq.id)}
-                    >
-                      <Check size={14} /> Accept Request
-                    </button>
-                  ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => handleSendRequest(u)}
+                      onClick={() => setChatTarget(u)}
                     >
-                      <UserPlus size={14} /> Add Friend
+                      <MessageSquare size={14} /> Message
                     </button>
-                  )}
+                    {isFriend ? (
+                      <span className="badge badge-success">Friends</span>
+                    ) : sentReq ? (
+                      <span className="badge">Request Sent</span>
+                    ) : receivedReq ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleAccept(receivedReq.id)}
+                      >
+                        <Check size={14} /> Accept Request
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleSendRequest(u)}
+                      >
+                        <UserPlus size={14} /> Add Friend
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -287,13 +320,24 @@ export default function FriendsPage() {
                   </div>
                   <span className="badge badge-success">Friends</span>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  onClick={() => handleRemoveFriend(friend)}
-                >
-                  <UserMinus size={14} /> Remove Friend
-                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ flex: 1 }}
+                    onClick={() => setChatTarget(friend)}
+                  >
+                    <MessageSquare size={14} /> Chat
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    title="Remove friend"
+                    onClick={() => handleRemoveFriend(friend)}
+                  >
+                    <UserMinus size={14} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -339,6 +383,15 @@ export default function FriendsPage() {
           </div>
         )}
       </div>
+
+      <DirectChatModal
+        isOpen={Boolean(chatTarget)}
+        onClose={() => setChatTarget(null)}
+        targetUser={chatTarget}
+        isFriend={Boolean(chatTarget && friendIds.has(chatTarget.id))}
+        hasSentRequest={Boolean(chatTarget && outgoingMap.has(chatTarget.id))}
+        onSendFriendRequest={handleSendRequest}
+      />
     </div>
   );
 }

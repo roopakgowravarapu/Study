@@ -1,0 +1,273 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Send, Trash2, MessageSquare, UserPlus, Lock } from 'lucide-react';
+import Modal from './Modal';
+import Avatar from './Avatar';
+import VerifiedBadge from './VerifiedBadge';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
+import {
+  getDirectMessages,
+  sendDirectMessage,
+  markDirectMessagesRead,
+  deleteDirectMessage,
+} from '../services/socialService';
+
+export default function DirectChatModal({
+  isOpen,
+  onClose,
+  targetUser,
+  isFriend,
+  hasSentRequest,
+  onSendFriendRequest,
+}) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef(null);
+
+  const loadMessages = useCallback(async () => {
+    if (!isOpen || !user || !targetUser) return;
+    try {
+      const data = await getDirectMessages(user.id, targetUser.id);
+      setMessages(data);
+      await markDirectMessagesRead(user.id, targetUser.id);
+    } catch (err) {
+      toast(err.message || 'Failed to load messages.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [isOpen, user, targetUser, toast]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setLoading(true);
+      loadMessages();
+    }
+  }, [isOpen, loadMessages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  useEffect(() => {
+    if (!isOpen || !supabase || !user || !targetUser) return;
+    const channel = supabase
+      .channel(`dm-${user.id}-${targetUser.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'direct_messages' },
+        (payload) => {
+          const row = payload.new || payload.old;
+          if (
+            row &&
+            ((row.sender_id === user.id && row.receiver_id === targetUser.id) ||
+              (row.sender_id === targetUser.id && row.receiver_id === user.id))
+          ) {
+            loadMessages();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isOpen, user, targetUser, loadMessages]);
+
+  if (!targetUser) return null;
+
+  const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
+  const blockedByPreFriendLimit = !isFriend && mySentCount >= 1;
+
+  const handleSend = async (e) => {
+    e?.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed || sending || blockedByPreFriendLimit) return;
+
+    setSending(true);
+    try {
+      const msg = await sendDirectMessage(targetUser.id, trimmed);
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      setText('');
+    } catch (err) {
+      toast(err.message || 'Could not send message.', 'error');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleDelete = async (msg) => {
+    try {
+      await deleteDirectMessage(msg.id);
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+    } catch (err) {
+      toast(err.message || 'Could not delete message.', 'error');
+    }
+  };
+
+  const formatTime = (iso) =>
+    new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth={540}
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Avatar src={targetUser.avatar_url} name={targetUser.nickname} size={30} />
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 15 }}>
+              <span>{targetUser.nickname}</span>
+              <VerifiedBadge globalVerified={targetUser.is_verified} size={14} />
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>
+              @{targetUser.username}
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-chat-shell" style={{ height: 420 }}>
+        <div className="space-chat-messages">
+          {loading ? (
+            <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
+              Loading conversation...
+            </div>
+          ) : messages.length === 0 ? (
+            <div style={{ textAlign: 'center', marginTop: 40, color: 'var(--text-secondary)' }}>
+              <MessageSquare size={26} style={{ opacity: 0.5, marginBottom: 8 }} />
+              <p style={{ margin: 0, fontSize: 13.5 }}>
+                {isFriend
+                  ? `Start chatting with ${targetUser.nickname}!`
+                  : `Send 1 message to say hello to ${targetUser.nickname}.`}
+              </p>
+            </div>
+          ) : (
+            messages.map((msg) => {
+              const isMine = msg.sender_id === user?.id;
+              return (
+                <div key={msg.id} className={`chat-row ${isMine ? 'mine' : 'theirs'}`}>
+                  {!isMine && (
+                    <Avatar src={targetUser.avatar_url} name={targetUser.nickname} size={28} />
+                  )}
+                  <div className="chat-bubble">
+                    <div className="chat-sender-meta">
+                      <span className="chat-sender-name">
+                        {isMine ? 'You' : targetUser.nickname}
+                      </span>
+                      {!isMine && (
+                        <VerifiedBadge globalVerified={targetUser.is_verified} size={13} />
+                      )}
+                    </div>
+                    <p className="chat-text">{msg.content}</p>
+                    <div className="chat-time">
+                      <span>{formatTime(msg.created_at)}</span>
+                      {isMine && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(msg)}
+                          title="Delete message"
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'var(--text-muted)',
+                            display: 'inline-flex',
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {blockedByPreFriendLimit ? (
+          <div
+            className="space-chat-input-bar"
+            style={{
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 8,
+              padding: '12px 16px',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 13,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <Lock size={14} />
+              <span>You can send more messages after your friend request is accepted.</span>
+            </div>
+            {!hasSentRequest && onSendFriendRequest && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onSendFriendRequest(targetUser)}
+              >
+                <UserPlus size={14} /> Send Friend Request
+              </button>
+            )}
+          </div>
+        ) : (
+          <div>
+            {!isFriend && (
+              <div
+                style={{
+                  padding: '6px 14px',
+                  fontSize: 12,
+                  color: 'var(--text-muted)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderTop: '1px solid var(--border)',
+                }}
+              >
+                You can send 1 message before your friend request is accepted.
+              </div>
+            )}
+            <form className="space-chat-input-bar" onSubmit={handleSend}>
+              <textarea
+                className="form-input"
+                rows={1}
+                placeholder={`Message ${targetUser.nickname}...`}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                style={{ resize: 'none', minHeight: 38, maxHeight: 96 }}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={sending || !text.trim()}
+                style={{ height: 38 }}
+              >
+                <Send size={15} /> Send
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
