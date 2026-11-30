@@ -540,7 +540,7 @@ CREATE POLICY "Space owners can delete their spaces"
 -- SPACE MEMBERS
 CREATE POLICY "Members can view fellow space members"
   ON public.space_members FOR SELECT TO authenticated
-  USING (public.is_space_member(space_id, auth.uid()));
+  USING (user_id = auth.uid() OR public.is_space_member(space_id, auth.uid()));
 
 CREATE POLICY "Space owners can remove members or users can leave"
   ON public.space_members FOR DELETE TO authenticated
@@ -570,7 +570,8 @@ CREATE POLICY "Users can delete own subjects"
 CREATE POLICY "Members can view shares for accessible subjects or spaces"
   ON public.subject_space_shares FOR SELECT TO authenticated
   USING (
-    public.is_subject_owner(subject_id, auth.uid())
+    shared_by = auth.uid()
+    OR public.is_subject_owner(subject_id, auth.uid())
     OR public.is_space_member(space_id, auth.uid())
   );
 
@@ -610,7 +611,7 @@ CREATE POLICY "Subject owners can delete folders"
 -- RESOURCES
 CREATE POLICY "Users can view resources of accessible subjects"
   ON public.resources FOR SELECT TO authenticated
-  USING (public.can_access_subject(subject_id, auth.uid()));
+  USING (owner_id = auth.uid() OR public.can_access_subject(subject_id, auth.uid()));
 
 CREATE POLICY "Subject owners can create resources"
   ON public.resources FOR INSERT TO authenticated
