@@ -92,6 +92,12 @@ export function AuthProvider({ children }) {
       if (cur?.expires_at && cur.expires_at * 1000 < Date.now() + 60000) {
         await supabase.auth.refreshSession();
       }
+      if (
+        localStorage.getItem('studyspace_google_was_connected') === 'true' &&
+        isClassroomTokenExpiringSoon()
+      ) {
+        refreshClassroomSessionViaBackend(true);
+      }
     };
     document.addEventListener('visibilitychange', handleVisibility);
 

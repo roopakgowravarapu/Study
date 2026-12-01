@@ -19,6 +19,7 @@ import { uploadFileResource, addLinkResource } from '../services/resourcesServic
 import {
   refreshClassroomSessionViaBackend,
   exchangeClassroomCodeViaBackend,
+  getStoredClassroomToken,
   setStoredClassroomToken,
   clearStoredClassroomToken,
 } from '../utils/classroomSession';
@@ -209,6 +210,17 @@ export default function GoogleClassroomImportModal({
 
     const initLoad = async () => {
       let token = accessToken;
+      if (!token) {
+        const stored = getStoredClassroomToken();
+        if (
+          stored.token &&
+          localStorage.getItem(SCOPE_VER_KEY) === SCOPE_VERSION &&
+          Date.now() < stored.exp
+        ) {
+          token = stored.token;
+          setAccessToken(stored.token);
+        }
+      }
       if (
         !token &&
         localStorage.getItem(CONNECTED_FLAG_KEY) === 'true' &&
@@ -352,9 +364,14 @@ export default function GoogleClassroomImportModal({
               setAccessToken(exchanged.access_token);
               await loadCoursesWithToken(exchanged.access_token);
               setLoading(false);
-            } catch {
-              // Edge function not deployed yet: fall back seamlessly to GIS token client
-              startImplicitFallback();
+            } catch (err) {
+              if (err?.name === 'FunctionsFetchError') {
+                // Edge function not deployed/reachable: fall back to GIS token client
+                startImplicitFallback();
+              } else {
+                setError(err?.message || 'Failed to save Google Classroom session.');
+                setLoading(false);
+              }
             }
           },
         });
@@ -419,16 +436,26 @@ export default function GoogleClassroomImportModal({
       }
 
       const courseName = courses.find((c) => c.id === courseId)?.name || 'Course';
-      const [matRes, annRes] = await Promise.all([
-        fetch(
-          `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
-          { headers: { Authorization: `Bearer ${tokenToUse}` } }
-        ),
-        fetch(
-          `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
-          { headers: { Authorization: `Bearer ${tokenToUse}` } }
-        ),
-      ]);
+      const fetchCourseItems = (tok) =>
+        Promise.all([
+          fetch(
+            `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
+            { headers: { Authorization: `Bearer ${tok}` } }
+          ),
+          fetch(
+            `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
+            { headers: { Authorization: `Bearer ${tok}` } }
+          ),
+        ]);
+
+      let [matRes, annRes] = await fetchCourseItems(tokenToUse);
+      if (matRes.status === 401 || annRes.status === 401) {
+        const fresh = await requestSilentRefresh();
+        if (fresh) {
+          tokenToUse = fresh;
+          [matRes, annRes] = await fetchCourseItems(fresh);
+        }
+      }
       const [matJson, annJson] = await Promise.all([matRes.json(), annRes.json()]);
 
       if (matRes.status === 401 || annRes.status === 401 || annRes.status === 403) {

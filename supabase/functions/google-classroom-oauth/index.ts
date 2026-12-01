@@ -92,11 +92,11 @@ Deno.serve(async (req) => {
         .from('user_google_tokens')
         .select('refresh_token')
         .eq('user_id', user.id)
-        .single();
+        .maybeSingle();
 
       const refreshTokenToStore = tokenJson.refresh_token || existing?.refresh_token || null;
 
-      await admin.from('user_google_tokens').upsert(
+      const { error: upsertErr } = await admin.from('user_google_tokens').upsert(
         {
           user_id: user.id,
           access_token: tokenJson.access_token,
@@ -106,6 +106,13 @@ Deno.serve(async (req) => {
         },
         { onConflict: 'user_id' }
       );
+
+      if (upsertErr) {
+        return new Response(
+          JSON.stringify({ error: `Failed to store Google token: ${upsertErr.message}` }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
 
       return new Response(
         JSON.stringify({
@@ -118,11 +125,18 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'refresh' || action === 'session') {
-      const { data: row } = await admin
+      const { data: row, error: selectErr } = await admin
         .from('user_google_tokens')
         .select('*')
         .eq('user_id', user.id)
-        .single();
+        .maybeSingle();
+
+      if (selectErr) {
+        return new Response(JSON.stringify({ error: selectErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
 
       if (!row || !row.refresh_token) {
         return new Response(JSON.stringify({ connected: false }), {
@@ -161,7 +175,7 @@ Deno.serve(async (req) => {
         if (refreshJson.error === 'invalid_grant') {
           await admin.from('user_google_tokens').delete().eq('user_id', user.id);
           return new Response(JSON.stringify({ connected: false, error: 'invalid_grant' }), {
-            status: 401,
+            status: 200,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           });
         }
@@ -185,6 +199,7 @@ Deno.serve(async (req) => {
         .from('user_google_tokens')
         .update({
           access_token: refreshJson.access_token,
+          refresh_token: refreshJson.refresh_token || row.refresh_token,
           expires_at: newExpiresAt,
           updated_at: new Date().toISOString(),
         })
