@@ -73,6 +73,8 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [openMenuKey, setOpenMenuKey] = useState(null);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [folderNameInput, setFolderNameInput] = useState('');
+  const [folderCountInput, setFolderCountInput] = useState(1);
+  const [creatingFolders, setCreatingFolders] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [movingFolder, setMovingFolder] = useState(null);
   const [moveTargetFolderId, setMoveTargetFolderId] = useState('');
@@ -215,26 +217,46 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   // Handlers
   const handleCreateOrRenameFolder = async (e) => {
     e.preventDefault();
-    if (!folderNameInput.trim()) return;
+    const baseName = folderNameInput.trim();
+    if (!baseName) return;
+    setCreatingFolders(true);
     try {
       if (renamingFolder) {
-        await renameFolder(renamingFolder.id, folderNameInput);
+        await renameFolder(renamingFolder.id, baseName);
         toast('Folder renamed.', 'success');
       } else {
-        await createFolder({
-          subjectId,
-          parentFolderId: currentFolderId,
-          name: folderNameInput,
-          userId: user.id,
-        });
-        toast('Folder created.', 'success');
+        const count = Math.max(1, Math.min(50, Number(folderCountInput) || 1));
+        if (count === 1) {
+          await createFolder({
+            subjectId,
+            parentFolderId: currentFolderId,
+            name: baseName,
+            userId: user.id,
+          });
+          toast('Folder created.', 'success');
+        } else {
+          await Promise.all(
+            Array.from({ length: count }, (_, idx) =>
+              createFolder({
+                subjectId,
+                parentFolderId: currentFolderId,
+                name: `${baseName} ${idx + 1}`,
+                userId: user.id,
+              })
+            )
+          );
+          toast(`Created ${count} folders (${baseName} 1 to ${baseName} ${count}).`, 'success');
+        }
       }
       setFolderModalOpen(false);
       setFolderNameInput('');
+      setFolderCountInput(1);
       setRenamingFolder(null);
       loadData();
     } catch (err) {
       toast(err.message || 'Folder operation failed.', 'error');
+    } finally {
+      setCreatingFolders(false);
     }
   };
 
@@ -610,6 +632,7 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
               onClick={() => {
                 setRenamingFolder(null);
                 setFolderNameInput('');
+                setFolderCountInput(1);
                 setFolderModalOpen(true);
               }}
             >
@@ -938,13 +961,34 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
             <input
               type="text"
               className="form-input"
-              placeholder="e.g. Unit 1 — Previous Year Papers"
+              placeholder="e.g. Unit"
               value={folderNameInput}
               onChange={(e) => setFolderNameInput(e.target.value)}
               required
               autoFocus
             />
           </div>
+          {!renamingFolder && (
+            <div className="form-group">
+              <label className="form-label">Number of Folders (1 = single, or e.g. 5 for Unit 1 to Unit 5)</label>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                className="form-input"
+                value={folderCountInput}
+                onChange={(e) => setFolderCountInput(e.target.value)}
+              />
+              {Number(folderCountInput) > 1 && folderNameInput.trim() && (
+                <span className="form-hint">
+                  Will create: <strong>{folderNameInput.trim()} 1</strong> to{' '}
+                  <strong>
+                    {folderNameInput.trim()} {Math.min(50, Number(folderCountInput))}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button
               type="button"
@@ -953,8 +997,14 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
             >
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {renamingFolder ? 'Save' : 'Create Folder'}
+            <button type="submit" className="btn btn-primary" disabled={creatingFolders}>
+              {creatingFolders
+                ? 'Creating...'
+                : renamingFolder
+                ? 'Save'
+                : Number(folderCountInput) > 1
+                ? `Create ${Math.min(50, Number(folderCountInput))} Folders`
+                : 'Create Folder'}
             </button>
           </div>
         </form>

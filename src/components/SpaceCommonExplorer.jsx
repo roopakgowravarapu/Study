@@ -56,6 +56,8 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [openMenuKey, setOpenMenuKey] = useState(null);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [folderNameInput, setFolderNameInput] = useState('');
+  const [folderCountInput, setFolderCountInput] = useState(1);
+  const [creatingFolders, setCreatingFolders] = useState(false);
   const [renamingFolder, setRenamingFolder] = useState(null);
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -127,26 +129,46 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
 
   const handleSaveFolder = async (e) => {
     e.preventDefault();
-    if (!folderNameInput.trim()) return;
+    const baseName = folderNameInput.trim();
+    if (!baseName) return;
+    setCreatingFolders(true);
     try {
       if (renamingFolder) {
-        await renameSpaceCommonFolder(renamingFolder.id, folderNameInput);
+        await renameSpaceCommonFolder(renamingFolder.id, baseName);
         toast('Folder renamed.', 'success');
       } else {
-        await createSpaceCommonFolder({
-          spaceId,
-          parentFolderId: currentFolderId,
-          name: folderNameInput,
-          userId: user.id,
-        });
-        toast('Common folder created.', 'success');
+        const count = Math.max(1, Math.min(50, Number(folderCountInput) || 1));
+        if (count === 1) {
+          await createSpaceCommonFolder({
+            spaceId,
+            parentFolderId: currentFolderId,
+            name: baseName,
+            userId: user.id,
+          });
+          toast('Common folder created.', 'success');
+        } else {
+          await Promise.all(
+            Array.from({ length: count }, (_, idx) =>
+              createSpaceCommonFolder({
+                spaceId,
+                parentFolderId: currentFolderId,
+                name: `${baseName} ${idx + 1}`,
+                userId: user.id,
+              })
+            )
+          );
+          toast(`Created ${count} folders (${baseName} 1 to ${baseName} ${count}).`, 'success');
+        }
       }
       setFolderModalOpen(false);
       setFolderNameInput('');
+      setFolderCountInput(1);
       setRenamingFolder(null);
       loadCommon();
     } catch (err) {
       toast(err.message || 'Folder operation failed.', 'error');
+    } finally {
+      setCreatingFolders(false);
     }
   };
 
@@ -373,6 +395,7 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
             onClick={() => {
               setRenamingFolder(null);
               setFolderNameInput('');
+              setFolderCountInput(1);
               setFolderModalOpen(true);
             }}
           >
@@ -633,19 +656,46 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
             <input
               type="text"
               className="form-input"
-              placeholder="e.g. Combined Exam Notes"
+              placeholder="e.g. Unit"
               value={folderNameInput}
               onChange={(e) => setFolderNameInput(e.target.value)}
               required
               autoFocus
             />
           </div>
+          {!renamingFolder && (
+            <div className="form-group">
+              <label className="form-label">Number of Folders (1 = single, or e.g. 5 for Unit 1 to Unit 5)</label>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                className="form-input"
+                value={folderCountInput}
+                onChange={(e) => setFolderCountInput(e.target.value)}
+              />
+              {Number(folderCountInput) > 1 && folderNameInput.trim() && (
+                <span className="form-hint">
+                  Will create: <strong>{folderNameInput.trim()} 1</strong> to{' '}
+                  <strong>
+                    {folderNameInput.trim()} {Math.min(50, Number(folderCountInput))}
+                  </strong>
+                </span>
+              )}
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn btn-secondary" onClick={() => setFolderModalOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {renamingFolder ? 'Save' : 'Create Folder'}
+            <button type="submit" className="btn btn-primary" disabled={creatingFolders}>
+              {creatingFolders
+                ? 'Creating...'
+                : renamingFolder
+                ? 'Save'
+                : Number(folderCountInput) > 1
+                ? `Create ${Math.min(50, Number(folderCountInput))} Folders`
+                : 'Create Folder'}
             </button>
           </div>
         </form>
