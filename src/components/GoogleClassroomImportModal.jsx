@@ -362,6 +362,11 @@ export default function GoogleClassroomImportModal({
               const exchanged = await exchangeClassroomCodeViaBackend(resp.code);
               localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
               setAccessToken(exchanged.access_token);
+              if (!exchanged.has_refresh_token) {
+                setError(
+                  'Connected temporarily, but Google did not issue a refresh token because StudySpace already had prior permission. Remove StudySpace once at myaccount.google.com/permissions and reconnect for permanent login.'
+                );
+              }
               await loadCoursesWithToken(exchanged.access_token);
               setLoading(false);
             } catch (err) {
