@@ -158,6 +158,9 @@ export default function FriendChatPage() {
               (row.sender_id === selectedUser.id && row.receiver_id === user.id))
           ) {
             loadMessages();
+            if (payload.eventType === 'INSERT' && selectedUser) {
+              bumpConversationToTop(selectedUser, row.created_at || new Date().toISOString());
+            }
           } else {
             loadContacts();
           }
@@ -177,29 +180,44 @@ export default function FriendChatPage() {
     }
     for (const f of friends) {
       if (!map.has(f.id)) {
-        map.set(f.id, { ...f, unread_count: 0 });
+        map.set(f.id, { ...f, unread_count: 0, last_message_at: null });
       }
     }
     if (selectedUser && !map.has(selectedUser.id)) {
-      map.set(selectedUser.id, { ...selectedUser, unread_count: 0 });
+      map.set(selectedUser.id, { ...selectedUser, unread_count: 0, last_message_at: null });
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).sort((a, b) => {
+      const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
+      const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
+      return tb - ta;
+    });
   }, [dmPartners, friends, selectedUser]);
 
   const isFriend = Boolean(selectedUser && friends.some((f) => f.id === selectedUser.id));
   const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
-  const isChatClosed = blockStatus.closedByMe || blockStatus.closedByOther;
+  const isBlocked = blockStatus.closedByMe || blockStatus.closedByOther;
   const blockedByPreFriendLimit = Boolean(selectedUser && !isFriend && mySentCount >= 1);
+
+  const bumpConversationToTop = useCallback((partner, isoTime) => {
+    setDmPartners((prev) => {
+      const existing = prev.find((p) => p.id === partner.id);
+      const updated = existing
+        ? { ...existing, last_message_at: isoTime }
+        : { ...partner, unread_count: 0, last_message_at: isoTime };
+      return [updated, ...prev.filter((p) => p.id !== partner.id)];
+    });
+  }, []);
 
   const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();
     const trimmed = (overrideContent ?? text).trim();
-    if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit || isChatClosed) return;
+    if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit || isBlocked) return;
 
     setSending(true);
     try {
       const msg = await sendDirectMessage(selectedUser.id, trimmed);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      bumpConversationToTop(selectedUser, msg.created_at || new Date().toISOString());
       if (!overrideContent) setText('');
       setGifOpen(false);
     } catch (err) {
@@ -218,27 +236,27 @@ export default function FriendChatPage() {
     }
   };
 
-  const handleToggleCloseChat = async () => {
+  const handleToggleBlock = async () => {
     if (!selectedUser) return;
     try {
       if (blockStatus.closedByMe) {
         await reopenDirectChat(user.id, selectedUser.id);
         setBlockStatus((prev) => ({ ...prev, closedByMe: false }));
-        toast(`Reopened chat with ${selectedUser.nickname}.`, 'success');
+        toast(`Unblocked ${selectedUser.nickname}.`, 'success');
       } else {
         if (
           !window.confirm(
-            `Close chat with ${selectedUser.nickname}? No further messages can be sent until reopened.`
+            `Block ${selectedUser.nickname}? They will not be able to send messages to your inbox until you unblock them.`
           )
         ) {
           return;
         }
         await closeDirectChat(user.id, selectedUser.id);
         setBlockStatus((prev) => ({ ...prev, closedByMe: true }));
-        toast(`Closed chat with ${selectedUser.nickname}.`, 'info');
+        toast(`Blocked ${selectedUser.nickname}.`, 'info');
       }
     } catch (err) {
-      toast(err.message || 'Could not update chat status.', 'error');
+      toast(err.message || 'Could not update block status.', 'error');
     }
   };
 
@@ -409,15 +427,15 @@ export default function FriendChatPage() {
                 <button
                   type="button"
                   className={`btn btn-sm ${blockStatus.closedByMe ? 'btn-primary' : 'btn-danger-outline'}`}
-                  onClick={handleToggleCloseChat}
+                  onClick={handleToggleBlock}
                 >
                   {blockStatus.closedByMe ? (
                     <>
-                      <Unlock size={13} /> Reopen Chat
+                      <Unlock size={13} /> Unblock
                     </>
                   ) : (
                     <>
-                      <Ban size={13} /> Close Chat
+                      <Ban size={13} /> Block
                     </>
                   )}
                 </button>
@@ -517,12 +535,14 @@ export default function FriendChatPage() {
                 )}
               </div>
 
-              {isChatClosed ? (
+              {isBlocked ? (
                 <div
                   className="space-chat-input-bar"
                   style={{ justifyContent: 'center', color: 'var(--danger)', fontSize: 13 }}
                 >
-                  This chat is closed. No further messages can be sent.
+                  {blockStatus.closedByMe
+                    ? 'You blocked this user. Unblock to send or receive messages.'
+                    : 'You cannot send messages to this user.'}
                 </div>
               ) : blockedByPreFriendLimit ? (
                 <div
