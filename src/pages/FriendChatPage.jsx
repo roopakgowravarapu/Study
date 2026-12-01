@@ -1,6 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Send, Trash2, MessageSquare, UserPlus, Lock, Users, Image } from 'lucide-react';
+import {
+  Send,
+  Trash2,
+  MessageSquare,
+  UserPlus,
+  Lock,
+  Users,
+  Image,
+  Ban,
+  Unlock,
+  ArrowDown,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
@@ -10,11 +21,15 @@ import GifPicker, { isGifMessage, getGifUrl } from '../components/GifPicker';
 import UserProfileModal from '../components/UserProfileModal';
 import {
   getFriendsAndRequests,
+  getDmConversations,
   getDirectMessages,
   sendDirectMessage,
   markDirectMessagesRead,
   deleteDirectMessage,
   sendFriendRequest,
+  getChatBlockStatus,
+  closeDirectChat,
+  reopenDirectChat,
 } from '../services/socialService';
 
 export default function FriendChatPage() {
@@ -24,31 +39,49 @@ export default function FriendChatPage() {
   const navigate = useNavigate();
 
   const [friends, setFriends] = useState([]);
+  const [dmPartners, setDmPartners] = useState([]);
   const [outgoingIds, setOutgoingIds] = useState(new Set());
   const [selectedUser, setSelectedUser] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [blockStatus, setBlockStatus] = useState({ closedByMe: false, closedByOther: false });
   const [text, setText] = useState('');
   const [gifOpen, setGifOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingChat, setLoadingChat] = useState(false);
   const [sending, setSending] = useState(false);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
   const bottomRef = useRef(null);
+  const messagesBoxRef = useRef(null);
+
+  const scrollToBottom = () => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const loadContacts = useCallback(async () => {
     if (!user) return;
     setLoadingList(true);
     try {
-      const data = await getFriendsAndRequests(user.id);
+      const [data, dms] = await Promise.all([
+        getFriendsAndRequests(user.id),
+        getDmConversations().catch(() => []),
+      ]);
       setFriends(data.friends);
+      setDmPartners(dms);
       setOutgoingIds(new Set(data.outgoing.map((r) => r.receiver_id)));
 
+      const allKnown = [...dms];
+      for (const f of data.friends) {
+        if (!allKnown.some((p) => p.id === f.id)) {
+          allKnown.push({ ...f, unread_count: 0 });
+        }
+      }
+
       if (friendId) {
-        const match = data.friends.find((f) => f.id === friendId);
+        const match = allKnown.find((f) => f.id === friendId);
         if (match) {
           setSelectedUser(match);
         } else {
-          // Allow 1-message pre-friend chat if navigated from search
           const { data: prof } = await supabase
             .from('profiles')
             .select('id, username, nickname, avatar_url, is_verified')
@@ -56,11 +89,11 @@ export default function FriendChatPage() {
             .single();
           if (prof) setSelectedUser(prof);
         }
-      } else if (data.friends.length > 0 && !selectedUser) {
-        setSelectedUser(data.friends[0]);
+      } else if (allKnown.length > 0 && !selectedUser) {
+        setSelectedUser(allKnown[0]);
       }
     } catch (err) {
-      toast(err.message || 'Failed to load friends.', 'error');
+      toast(err.message || 'Failed to load chats.', 'error');
     } finally {
       setLoadingList(false);
     }
@@ -73,9 +106,19 @@ export default function FriendChatPage() {
   const loadMessages = useCallback(async () => {
     if (!user || !selectedUser) return;
     try {
-      const data = await getDirectMessages(user.id, selectedUser.id);
+      const [data, blk] = await Promise.all([
+        getDirectMessages(user.id, selectedUser.id),
+        getChatBlockStatus(user.id, selectedUser.id).catch(() => ({
+          closedByMe: false,
+          closedByOther: false,
+        })),
+      ]);
       setMessages(data);
+      setBlockStatus(blk);
       await markDirectMessagesRead(user.id, selectedUser.id);
+      setDmPartners((prev) =>
+        prev.map((p) => (p.id === selectedUser.id ? { ...p, unread_count: 0 } : p))
+      );
     } catch (err) {
       toast(err.message || 'Failed to load messages.', 'error');
     } finally {
@@ -93,24 +136,30 @@ export default function FriendChatPage() {
   }, [selectedUser, loadMessages]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    scrollToBottom();
+  }, [messages.length, selectedUser?.id]);
 
+  // Listen for incoming DMs from anyone so new message requests appear in sidebar immediately
   useEffect(() => {
-    if (!supabase || !user || !selectedUser) return;
+    if (!supabase || !user) return;
     const channel = supabase
-      .channel(`dm-page-${user.id}-${selectedUser.id}`)
+      .channel(`dm-page-${user.id}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'direct_messages' },
         (payload) => {
           const row = payload.new || payload.old;
+          if (!row) return;
+          if (row.sender_id !== user.id && row.receiver_id !== user.id) return;
+
           if (
-            row &&
+            selectedUser &&
             ((row.sender_id === user.id && row.receiver_id === selectedUser.id) ||
               (row.sender_id === selectedUser.id && row.receiver_id === user.id))
           ) {
             loadMessages();
+          } else {
+            loadContacts();
           }
         }
       )
@@ -119,16 +168,33 @@ export default function FriendChatPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user, selectedUser, loadMessages]);
+  }, [user, selectedUser, loadMessages, loadContacts]);
+
+  const sidebarUsers = useMemo(() => {
+    const map = new Map();
+    for (const p of dmPartners) {
+      map.set(p.id, p);
+    }
+    for (const f of friends) {
+      if (!map.has(f.id)) {
+        map.set(f.id, { ...f, unread_count: 0 });
+      }
+    }
+    if (selectedUser && !map.has(selectedUser.id)) {
+      map.set(selectedUser.id, { ...selectedUser, unread_count: 0 });
+    }
+    return Array.from(map.values());
+  }, [dmPartners, friends, selectedUser]);
 
   const isFriend = Boolean(selectedUser && friends.some((f) => f.id === selectedUser.id));
   const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
+  const isChatClosed = blockStatus.closedByMe || blockStatus.closedByOther;
   const blockedByPreFriendLimit = Boolean(selectedUser && !isFriend && mySentCount >= 1);
 
   const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();
     const trimmed = (overrideContent ?? text).trim();
-    if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit) return;
+    if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit || isChatClosed) return;
 
     setSending(true);
     try {
@@ -152,6 +218,30 @@ export default function FriendChatPage() {
     }
   };
 
+  const handleToggleCloseChat = async () => {
+    if (!selectedUser) return;
+    try {
+      if (blockStatus.closedByMe) {
+        await reopenDirectChat(user.id, selectedUser.id);
+        setBlockStatus((prev) => ({ ...prev, closedByMe: false }));
+        toast(`Reopened chat with ${selectedUser.nickname}.`, 'success');
+      } else {
+        if (
+          !window.confirm(
+            `Close chat with ${selectedUser.nickname}? No further messages can be sent until reopened.`
+          )
+        ) {
+          return;
+        }
+        await closeDirectChat(user.id, selectedUser.id);
+        setBlockStatus((prev) => ({ ...prev, closedByMe: true }));
+        toast(`Closed chat with ${selectedUser.nickname}.`, 'info');
+      }
+    } catch (err) {
+      toast(err.message || 'Could not update chat status.', 'error');
+    }
+  };
+
   const handleAddFriend = async () => {
     if (!selectedUser) return;
     try {
@@ -170,22 +260,17 @@ export default function FriendChatPage() {
   const formatTime = (iso) =>
     new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  const sidebarUsers =
-    selectedUser && !friends.some((f) => f.id === selectedUser.id)
-      ? [selectedUser, ...friends]
-      : friends;
-
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
         <h1 style={{ margin: '0 0 4px', fontSize: 22, fontWeight: 700 }}>Friend Chat</h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13.5 }}>
-          Chat directly with your StudySpace friends.
+          Chat directly with your StudySpace friends and incoming message requests.
         </p>
       </div>
 
       <div className="friend-chat-layout">
-        {/* Left Sidebar: Friends List */}
+        {/* Left Sidebar: Friends & Incoming DM Partners */}
         <div className="friend-chat-list">
           <div
             style={{
@@ -207,19 +292,20 @@ export default function FriendChatPage() {
 
           {loadingList ? (
             <div style={{ padding: 16, color: 'var(--text-muted)', fontSize: 13 }}>
-              Loading friends...
+              Loading chats...
             </div>
           ) : sidebarUsers.length === 0 ? (
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Users size={24} style={{ opacity: 0.5, marginBottom: 6 }} />
-              <p style={{ margin: '0 0 10px', fontSize: 13 }}>No friends yet.</p>
+              <p style={{ margin: '0 0 10px', fontSize: 13 }}>No conversations yet.</p>
               <Link to="/friends" className="btn btn-primary btn-sm">
-                Add Friends
+                Find Students
               </Link>
             </div>
           ) : (
             sidebarUsers.map((f) => {
               const active = selectedUser?.id === f.id;
+              const isUserFriend = friends.some((fr) => fr.id === f.id);
               return (
                 <button
                   key={f.id}
@@ -252,8 +338,13 @@ export default function FriendChatPage() {
                       </span>
                       <VerifiedBadge globalVerified={f.is_verified} size={13} />
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{f.username}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      @{f.username} {!isUserFriend && '• Message request'}
+                    </div>
                   </div>
+                  {f.unread_count > 0 && (
+                    <span className="badge badge-accent">{f.unread_count}</span>
+                  )}
                 </button>
               );
             })
@@ -261,7 +352,7 @@ export default function FriendChatPage() {
         </div>
 
         {/* Right Panel: Chat Conversation */}
-        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+        <div className="friend-chat-pane">
           {!selectedUser ? (
             <div
               style={{
@@ -275,7 +366,7 @@ export default function FriendChatPage() {
               }}
             >
               <MessageSquare size={32} style={{ opacity: 0.45, marginBottom: 10 }} />
-              <p style={{ margin: 0 }}>Select a friend on the left to start chatting.</p>
+              <p style={{ margin: 0 }}>Select a conversation on the left to start chatting.</p>
             </div>
           ) : (
             <>
@@ -286,6 +377,7 @@ export default function FriendChatPage() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 10,
                   backgroundColor: 'var(--bg-surface)',
                 }}
               >
@@ -305,76 +397,126 @@ export default function FriendChatPage() {
                     </div>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${blockStatus.closedByMe ? 'btn-primary' : 'btn-danger-outline'}`}
+                  onClick={handleToggleCloseChat}
+                >
+                  {blockStatus.closedByMe ? (
+                    <>
+                      <Unlock size={13} /> Reopen Chat
+                    </>
+                  ) : (
+                    <>
+                      <Ban size={13} /> Close Chat
+                    </>
+                  )}
+                </button>
               </div>
 
-              <div className="space-chat-messages" style={{ flex: 1 }}>
-                {loadingChat ? (
-                  <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
-                    Loading messages...
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div style={{ textAlign: 'center', marginTop: 60, color: 'var(--text-secondary)' }}>
-                    <MessageSquare size={28} style={{ opacity: 0.45, marginBottom: 8 }} />
-                    <p style={{ margin: 0 }}>
-                      {isFriend
-                        ? `Say hello to ${selectedUser.nickname}!`
-                        : `You can send 1 message to ${selectedUser.nickname} before your friend request is accepted.`}
-                    </p>
-                  </div>
-                ) : (
-                  messages.map((msg) => {
-                    const isMine = msg.sender_id === user?.id;
-                    return (
-                      <div key={msg.id} className={`chat-row ${isMine ? 'mine' : 'theirs'}`}>
-                        {!isMine && (
-                          <Avatar
-                            src={selectedUser.avatar_url}
-                            name={selectedUser.nickname}
-                            size={28}
-                          />
-                        )}
-                        <div className="chat-bubble">
-                          <div className="chat-sender-meta">
-                            <span className="chat-sender-name">
-                              {isMine ? 'You' : selectedUser.nickname}
-                            </span>
-                            {!isMine && (
-                              <VerifiedBadge globalVerified={selectedUser.is_verified} size={13} />
-                            )}
-                          </div>
-                          {isGifMessage(msg.content) ? (
-                            <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />
-                          ) : (
-                            <p className="chat-text">{msg.content}</p>
+              <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <div
+                  ref={messagesBoxRef}
+                  className="space-chat-messages"
+                  style={{ flex: 1 }}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+                    setShowScrollBtn(!nearBottom);
+                  }}
+                >
+                  {loadingChat ? (
+                    <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
+                      Loading messages...
+                    </div>
+                  ) : messages.length === 0 ? (
+                    <div style={{ textAlign: 'center', marginTop: 60, color: 'var(--text-secondary)' }}>
+                      <MessageSquare size={28} style={{ opacity: 0.45, marginBottom: 8 }} />
+                      <p style={{ margin: 0 }}>
+                        {isFriend
+                          ? `Say hello to ${selectedUser.nickname}!`
+                          : `You can send 1 message to ${selectedUser.nickname} before your friend request is accepted.`}
+                      </p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isMine = msg.sender_id === user?.id;
+                      return (
+                        <div key={msg.id} className={`chat-row ${isMine ? 'mine' : 'theirs'}`}>
+                          {!isMine && (
+                            <Avatar
+                              src={selectedUser.avatar_url}
+                              name={selectedUser.nickname}
+                              size={28}
+                            />
                           )}
-                          <div className="chat-time">
-                            <span>{formatTime(msg.created_at)}</span>
-                            {isMine && (
-                              <button
-                                type="button"
-                                onClick={() => handleDelete(msg)}
-                                title="Delete message"
-                                style={{
-                                  background: 'transparent',
-                                  border: 'none',
-                                  padding: 0,
-                                  color: 'var(--text-muted)',
-                                  display: 'inline-flex',
-                                }}
-                              >
-                                <Trash2 size={12} />
-                              </button>
+                          <div className="chat-bubble">
+                            <div className="chat-sender-meta">
+                              <span className="chat-sender-name">
+                                {isMine ? 'You' : selectedUser.nickname}
+                              </span>
+                              {!isMine && (
+                                <VerifiedBadge globalVerified={selectedUser.is_verified} size={13} />
+                              )}
+                            </div>
+                            {isGifMessage(msg.content) ? (
+                              <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />
+                            ) : (
+                              <p className="chat-text">{msg.content}</p>
                             )}
+                            <div className="chat-time">
+                              <span>{formatTime(msg.created_at)}</span>
+                              {isMine && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(msg)}
+                                  title="Delete message"
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    padding: 0,
+                                    color: 'var(--text-muted)',
+                                    display: 'inline-flex',
+                                  }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })
+                      );
+                    })
+                  )}
+                  <div ref={bottomRef} />
+                </div>
+
+                {showScrollBtn && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={scrollToBottom}
+                    style={{
+                      position: 'absolute',
+                      bottom: 12,
+                      right: 16,
+                      boxShadow: 'var(--shadow-md)',
+                    }}
+                  >
+                    <ArrowDown size={14} /> Scroll to bottom
+                  </button>
                 )}
-                <div ref={bottomRef} />
               </div>
 
-              {blockedByPreFriendLimit ? (
+              {isChatClosed ? (
+                <div
+                  className="space-chat-input-bar"
+                  style={{ justifyContent: 'center', color: 'var(--danger)', fontSize: 13 }}
+                >
+                  This chat is closed. No further messages can be sent.
+                </div>
+              ) : blockedByPreFriendLimit ? (
                 <div
                   className="space-chat-input-bar"
                   style={{

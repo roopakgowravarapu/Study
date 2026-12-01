@@ -203,6 +203,31 @@ CREATE TABLE IF NOT EXISTS public.direct_messages (
 
 CREATE INDEX IF NOT EXISTS idx_direct_messages_pair ON public.direct_messages(sender_id, receiver_id, created_at ASC);
 
+-- Direct Chat Close / Block (prevents any further DMs between two users)
+CREATE TABLE IF NOT EXISTS public.direct_chat_blocks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  blocker_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  blocked_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (blocker_id, blocked_id)
+);
+
+ALTER TABLE public.direct_chat_blocks ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view their own chat blocks"
+  ON public.direct_chat_blocks FOR SELECT TO authenticated
+  USING (blocker_id = auth.uid() OR blocked_id = auth.uid());
+
+CREATE POLICY "Users can close chats"
+  ON public.direct_chat_blocks FOR INSERT TO authenticated
+  WITH CHECK (blocker_id = auth.uid() AND blocked_id <> auth.uid());
+
+CREATE POLICY "Blockers can reopen chats"
+  ON public.direct_chat_blocks FOR DELETE TO authenticated
+  USING (blocker_id = auth.uid());
+
+GRANT ALL PRIVILEGES ON TABLE public.direct_chat_blocks TO authenticated;
+
 -- Semester Exam Countdowns inside Spaces (optionally shown on Dashboard too)
 CREATE TABLE IF NOT EXISTS public.space_exam_countdowns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1639,6 +1664,14 @@ BEGIN
     RAISE EXCEPTION 'You cannot message yourself.';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM public.direct_chat_blocks
+    WHERE (blocker_id = v_sender_id AND blocked_id = p_receiver_id)
+       OR (blocker_id = p_receiver_id AND blocked_id = v_sender_id)
+  ) THEN
+    RAISE EXCEPTION 'This chat is closed. No new messages can be sent.';
+  END IF;
+
   v_is_friend := public.are_friends(v_sender_id, p_receiver_id);
 
   IF NOT v_is_friend THEN
@@ -1804,3 +1837,35 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_user_public_profile(uuid) TO authenticated;
+
+-- List all DM conversation partners (including non-friends who sent 1 intro message)
+CREATE OR REPLACE FUNCTION public.get_dm_conversations()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH partners AS (
+    SELECT
+      CASE WHEN sender_id = auth.uid() THEN receiver_id ELSE sender_id END AS partner_id,
+      max(created_at) AS last_message_at,
+      count(*) FILTER (WHERE receiver_id = auth.uid() AND is_read = false)::int AS unread_count
+    FROM public.direct_messages
+    WHERE sender_id = auth.uid() OR receiver_id = auth.uid()
+    GROUP BY partner_id
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', p.id,
+    'username', p.username,
+    'nickname', p.nickname,
+    'avatar_url', p.avatar_url,
+    'is_verified', p.is_verified,
+    'last_message_at', pt.last_message_at,
+    'unread_count', pt.unread_count
+  ) ORDER BY pt.last_message_at DESC), '[]'::jsonb)
+  FROM partners pt
+  JOIN public.profiles p ON p.id = pt.partner_id;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_dm_conversations() TO authenticated;

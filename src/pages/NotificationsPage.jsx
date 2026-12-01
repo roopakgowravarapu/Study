@@ -24,6 +24,10 @@ export default function NotificationsPage() {
     try {
       const data = await getNotifications(user.id);
       setNotifications(data);
+      // Automatically mark notifications as read once the user views the page
+      if (data.some((n) => !n.is_read)) {
+        markAllNotificationsRead(user.id).catch(() => {});
+      }
     } catch (err) {
       toast(err.message || 'Failed to load notifications.', 'error');
     } finally {

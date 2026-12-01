@@ -238,3 +238,40 @@ export async function getUserPublicProfile(targetUserId) {
   if (error) throw error;
   return data;
 }
+
+export async function getDmConversations() {
+  const { data, error } = await supabase.rpc('get_dm_conversations');
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getChatBlockStatus(currentUserId, otherUserId) {
+  const { data, error } = await supabase
+    .from('direct_chat_blocks')
+    .select('*')
+    .or(
+      `and(blocker_id.eq.${currentUserId},blocked_id.eq.${otherUserId}),and(blocker_id.eq.${otherUserId},blocked_id.eq.${currentUserId})`
+    );
+  if (error) throw error;
+  const rows = data || [];
+  return {
+    closedByMe: rows.some((r) => r.blocker_id === currentUserId),
+    closedByOther: rows.some((r) => r.blocker_id === otherUserId),
+  };
+}
+
+export async function closeDirectChat(currentUserId, otherUserId) {
+  const { error } = await supabase
+    .from('direct_chat_blocks')
+    .insert({ blocker_id: currentUserId, blocked_id: otherUserId });
+  if (error && error.code !== '23505') throw error;
+}
+
+export async function reopenDirectChat(currentUserId, otherUserId) {
+  const { error } = await supabase
+    .from('direct_chat_blocks')
+    .delete()
+    .eq('blocker_id', currentUserId)
+    .eq('blocked_id', otherUserId);
+  if (error) throw error;
+}

@@ -1175,6 +1175,14 @@ button {
   overflow: hidden;
 }
 
+.friend-chat-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
 .friend-chat-list {
   border-right: 1px solid var(--border);
   display: flex;
