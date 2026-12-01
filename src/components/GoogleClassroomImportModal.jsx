@@ -74,6 +74,8 @@ export default function GoogleClassroomImportModal({
   onClose,
   subjectId,
   folderId,
+  onUploadFile,
+  onAddLink,
   onImported,
 }) {
   const { user } = useAuth();
@@ -83,7 +85,11 @@ export default function GoogleClassroomImportModal({
   const [clientId, setClientId] = useState(
     () => envClientId || localStorage.getItem('studyspace_google_client_id') || ''
   );
-  const [accessToken, setAccessToken] = useState('');
+  const [accessToken, setAccessToken] = useState(() => {
+    const saved = sessionStorage.getItem('studyspace_google_token');
+    const exp = Number(sessionStorage.getItem('studyspace_google_token_exp') || 0);
+    return saved && Date.now() < exp ? saved : '';
+  });
   const [courses, setCourses] = useState([]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [materials, setMaterials] = useState([]);
@@ -95,7 +101,27 @@ export default function GoogleClassroomImportModal({
   useEffect(() => {
     if (!isOpen) return;
     setError('');
-  }, [isOpen]);
+    if (accessToken && courses.length === 0) {
+      setLoading(true);
+      fetch('https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+        .then(async (res) => {
+          const data = await res.json();
+          if (!res.ok) {
+            if (res.status === 401) {
+              sessionStorage.removeItem('studyspace_google_token');
+              setAccessToken('');
+              return;
+            }
+            throw new Error(data.error?.message || 'Could not load Google Classroom courses.');
+          }
+          setCourses(data.courses || []);
+        })
+        .catch((err) => setError(err.message))
+        .finally(() => setLoading(false));
+    }
+  }, [isOpen, accessToken, courses.length]);
 
   const handleConnectGoogle = async () => {
     const cleanId = clientId.trim();
@@ -119,6 +145,11 @@ export default function GoogleClassroomImportModal({
             return;
           }
           setAccessToken(resp.access_token);
+          sessionStorage.setItem('studyspace_google_token', resp.access_token);
+          sessionStorage.setItem(
+            'studyspace_google_token_exp',
+            String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
+          );
           try {
             const res = await fetch(
               'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50',
@@ -190,16 +221,17 @@ export default function GoogleClassroomImportModal({
     let importedCount = 0;
 
     try {
+      const saveLink = onAddLink
+        ? onAddLink
+        : (title, url) => addLinkResource({ title, url, ownerId: user.id, subjectId, folderId });
+      const saveFile = onUploadFile
+        ? onUploadFile
+        : (file) => uploadFileResource({ file, ownerId: user.id, subjectId, folderId });
+
       const chosen = materials.filter((m) => selectedKeys.has(m.key));
       for (const item of chosen) {
         if (item.type === 'link') {
-          await addLinkResource({
-            title: item.title,
-            url: item.url,
-            ownerId: user.id,
-            subjectId,
-            folderId,
-          });
+          await saveLink(item.title, item.url);
           importedCount += 1;
         } else if (item.type === 'drive') {
           // Fetch metadata to check if it's a native Google Doc/Slide/Sheet or binary file (PDF/DOCX/etc.)
@@ -221,13 +253,7 @@ export default function GoogleClassroomImportModal({
           if (!fileRes.ok) {
             // Fallback to link if Drive restricts binary download
             if (item.alternateLink) {
-              await addLinkResource({
-                title: item.title,
-                url: item.alternateLink,
-                ownerId: user.id,
-                subjectId,
-                folderId,
-              });
+              await saveLink(item.title, item.alternateLink);
               importedCount += 1;
             }
             continue;
@@ -241,12 +267,7 @@ export default function GoogleClassroomImportModal({
             type: isGoogleNative ? 'application/pdf' : meta.mimeType || blob.type,
           });
 
-          await uploadFileResource({
-            file: fileObj,
-            ownerId: user.id,
-            subjectId,
-            folderId,
-          });
+          await saveFile(fileObj);
           importedCount += 1;
         }
       }

@@ -15,11 +15,13 @@ import {
   Search,
   Edit3,
   Trash2,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
 import VerifiedBadge from './VerifiedBadge';
+import GoogleClassroomImportModal from './GoogleClassroomImportModal';
 import {
   getSpaceCommonFolders,
   createSpaceCommonFolder,
@@ -69,6 +71,7 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [renamingResource, setRenamingResource] = useState(null);
   const [resourceNameInput, setResourceNameInput] = useState('');
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
+  const [classroomImportOpen, setClassroomImportOpen] = useState(false);
 
   const loadCommon = useCallback(async () => {
     setLoading(true);
@@ -381,6 +384,13 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
             onClick={() => setLinkModalOpen(true)}
           >
             <Link2 size={15} /> Add Link
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setClassroomImportOpen(true)}
+          >
+            <GraduationCap size={15} /> Import from Classroom
           </button>
           <button
             type="button"
@@ -785,6 +795,30 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
           </button>
         </div>
       </Modal>
+
+      <GoogleClassroomImportModal
+        isOpen={classroomImportOpen}
+        onClose={() => setClassroomImportOpen(false)}
+        folderId={currentFolderId}
+        onUploadFile={(file) =>
+          uploadSpaceCommonFile({
+            file,
+            userId: user.id,
+            spaceId,
+            folderId: currentFolderId,
+          })
+        }
+        onAddLink={(title, url) =>
+          addSpaceCommonLink({
+            title,
+            url,
+            userId: user.id,
+            spaceId,
+            folderId: currentFolderId,
+          })
+        }
+        onImported={loadCommon}
+      />
     </div>
   );
 }
