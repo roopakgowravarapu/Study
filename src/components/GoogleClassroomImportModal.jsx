@@ -9,6 +9,7 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
   'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
   'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+  'https://www.googleapis.com/auth/classroom.announcements.readonly',
   'https://www.googleapis.com/auth/drive.readonly',
 ].join(' ');
 
@@ -35,31 +36,37 @@ function loadGisScript() {
   });
 }
 
-function extractMaterials(items = []) {
+function extractMaterials(items = [], sourceLabel = 'Material') {
   const results = [];
   for (const item of items) {
-    const parentTitle = item.title || 'Classroom Material';
+    const parentTitle =
+      item.title ||
+      (item.text ? item.text.replace(/\s+/g, ' ').trim().slice(0, 60) : '') ||
+      `${sourceLabel} Attachment`;
     for (const mat of item.materials || []) {
       if (mat.driveFile?.driveFile) {
         const df = mat.driveFile.driveFile;
         results.push({
-          key: `drive-${df.id}-${results.length}`,
+          key: `drive-${sourceLabel}-${df.id}-${results.length}`,
           type: 'drive',
+          sourceLabel,
           fileId: df.id,
           title: df.title || parentTitle,
           alternateLink: df.alternateLink,
         });
       } else if (mat.link) {
         results.push({
-          key: `link-${mat.link.url}-${results.length}`,
+          key: `link-${sourceLabel}-${mat.link.url}-${results.length}`,
           type: 'link',
+          sourceLabel,
           title: mat.link.title || parentTitle,
           url: mat.link.url,
         });
       } else if (mat.youtubeVideo) {
         results.push({
-          key: `yt-${mat.youtubeVideo.id}-${results.length}`,
+          key: `yt-${sourceLabel}-${mat.youtubeVideo.id}-${results.length}`,
           type: 'link',
+          sourceLabel,
           title: mat.youtubeVideo.title || parentTitle,
           url: mat.youtubeVideo.alternateLink || `https://www.youtube.com/watch?v=${mat.youtubeVideo.id}`,
         });
@@ -201,7 +208,7 @@ export default function GoogleClassroomImportModal({
     setLoading(true);
     setError('');
     try {
-      const [matRes, cwRes] = await Promise.all([
+      const [matRes, cwRes, annRes] = await Promise.all([
         fetch(
           `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
           { headers: { Authorization: `Bearer ${accessToken}` } }
@@ -210,13 +217,21 @@ export default function GoogleClassroomImportModal({
           `https://classroom.googleapis.com/v1/courses/${courseId}/courseWork?pageSize=50`,
           { headers: { Authorization: `Bearer ${accessToken}` } }
         ),
+        fetch(
+          `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        ),
       ]);
-      const matJson = await matRes.json();
-      const cwJson = await cwRes.json();
+      const [matJson, cwJson, annJson] = await Promise.all([
+        matRes.json(),
+        cwRes.json(),
+        annRes.json(),
+      ]);
 
       const combined = [
-        ...extractMaterials(matJson.courseWorkMaterial || []),
-        ...extractMaterials(cwJson.courseWork || []),
+        ...extractMaterials(matJson.courseWorkMaterial || [], 'Material'),
+        ...extractMaterials(cwJson.courseWork || [], 'Assignment'),
+        ...extractMaterials(annJson.announcements || [], 'Announcement'),
       ];
       setMaterials(combined);
     } catch (err) {
@@ -435,7 +450,7 @@ export default function GoogleClassroomImportModal({
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 500, fontSize: 13.5 }}>{m.title}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {m.type === 'drive' ? 'Drive File (uploads to StudySpace)' : 'External Link'}
+                        {m.sourceLabel} • {m.type === 'drive' ? 'Drive File (uploads to StudySpace)' : 'External Link'}
                       </div>
                     </div>
                     {(m.url || m.alternateLink) && (
