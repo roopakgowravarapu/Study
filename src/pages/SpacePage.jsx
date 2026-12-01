@@ -117,7 +117,7 @@ export default function SpacePage() {
   useEffect(() => {
     if (!supabase || !spaceId) return;
     const channel = supabase
-      .channel(`space-unread-${spaceId}`)
+      .channel(`space-live-${spaceId}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'space_messages', filter: `space_id=eq.${spaceId}` },
@@ -125,6 +125,13 @@ export default function SpacePage() {
           if (payload.new?.sender_id !== user?.id && activeTab !== 'chat') {
             setUnreadChatCount((c) => c + 1);
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'space_members', filter: `space_id=eq.${spaceId}` },
+        () => {
+          getSpaceMembers(spaceId).then(setMembers).catch(() => {});
         }
       )
       .subscribe();

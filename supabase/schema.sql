@@ -1708,6 +1708,20 @@ EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
 
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.space_members;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+
 -- Space Owner: add a friend directly to the Space
 CREATE OR REPLACE FUNCTION public.owner_add_friend_to_space(p_space_id uuid, p_friend_id uuid)
 RETURNS void

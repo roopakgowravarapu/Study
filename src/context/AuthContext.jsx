@@ -117,6 +117,29 @@ export function AuthProvider({ children }) {
     };
   }, [fetchProfile, applyTheme]);
 
+  // Keep current user's profile (including Global Verified badge & nickname) synced in real time
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    const channel = supabase
+      .channel(`my-profile-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` },
+        (payload) => {
+          if (payload.new) {
+            setProfile(payload.new);
+            setLocalCached(`profile:${user.id}`, payload.new);
+            applyTheme(payload.new.theme);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, applyTheme]);
+
   const signUp = async ({ email, username, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const cleanUsername = username.trim().toLowerCase();
