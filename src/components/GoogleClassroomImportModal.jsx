@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { GraduationCap, CheckSquare, Square, Download, AlertCircle, ExternalLink } from 'lucide-react';
+import { GraduationCap, CheckSquare, Square, Download, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -123,7 +123,25 @@ export default function GoogleClassroomImportModal({
     }
   }, [isOpen, accessToken, courses.length]);
 
-  const handleConnectGoogle = async () => {
+  const handleSwitchAccount = () => {
+    sessionStorage.removeItem('studyspace_google_token');
+    sessionStorage.removeItem('studyspace_google_token_exp');
+    if (window.google?.accounts?.oauth2 && accessToken) {
+      try {
+        window.google.accounts.oauth2.revoke(accessToken, () => {});
+      } catch {
+        // Ignore revoke error
+      }
+    }
+    setAccessToken('');
+    setCourses([]);
+    setSelectedCourseId('');
+    setMaterials([]);
+    setSelectedKeys(new Set());
+    setError('');
+  };
+
+  const handleConnectGoogle = async (forceSelectAccount = false) => {
     const cleanId = clientId.trim();
     if (!cleanId) {
       setError('Please enter your Google OAuth Client ID first.');
@@ -165,7 +183,9 @@ export default function GoogleClassroomImportModal({
           }
         },
       });
-      tokenClient.requestAccessToken({ prompt: 'consent' });
+      tokenClient.requestAccessToken({
+        prompt: forceSelectAccount ? 'select_account consent' : 'select_account',
+      });
     } catch (err) {
       setError(err.message || 'Could not initialize Google Sign-In.');
       setLoading(false);
@@ -318,7 +338,7 @@ export default function GoogleClassroomImportModal({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={handleConnectGoogle}
+            onClick={() => handleConnectGoogle(true)}
             disabled={loading}
           >
             <GraduationCap size={16} />
@@ -327,6 +347,34 @@ export default function GoogleClassroomImportModal({
         </div>
       ) : (
         <div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginBottom: 14,
+              padding: '8px 12px',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-md)',
+            }}
+          >
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              Connected to Google Classroom
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                handleSwitchAccount();
+                handleConnectGoogle(true);
+              }}
+            >
+              <RefreshCw size={13} /> Switch Google Account
+            </button>
+          </div>
+
           <div className="form-group">
             <label className="form-label">Select Google Classroom Course</label>
             <select
