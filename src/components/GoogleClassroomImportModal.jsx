@@ -15,6 +15,7 @@ import { useToast } from '../context/ToastContext';
 import { uploadFileResource, addLinkResource } from '../services/resourcesService';
 
 const MAX_SELECTED_COURSES = 5;
+const SCOPE_VERSION = 'v2-announcements';
 
 const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
@@ -108,12 +109,14 @@ export default function GoogleClassroomImportModal({
   const [accessToken, setAccessToken] = useState(() => {
     const saved = sessionStorage.getItem('studyspace_google_token');
     const exp = Number(sessionStorage.getItem('studyspace_google_token_exp') || 0);
-    return saved && Date.now() < exp ? saved : '';
+    const ver = sessionStorage.getItem('studyspace_google_scope_v');
+    return saved && ver === SCOPE_VERSION && Date.now() < exp ? saved : '';
   });
   const [courses, setCourses] = useState([]);
   const [courseSearch, setCourseSearch] = useState('');
   const [selectedCourseIds, setSelectedCourseIds] = useState(new Set());
   const [materials, setMaterials] = useState([]);
+  const [hasLoadedMaterials, setHasLoadedMaterials] = useState(false);
   const [resourceSearch, setResourceSearch] = useState('');
   const [selectedKeys, setSelectedKeys] = useState(new Set());
   const [loading, setLoading] = useState(false);
@@ -189,6 +192,7 @@ export default function GoogleClassroomImportModal({
           }
           setAccessToken(resp.access_token);
           sessionStorage.setItem('studyspace_google_token', resp.access_token);
+          sessionStorage.setItem('studyspace_google_scope_v', SCOPE_VERSION);
           sessionStorage.setItem(
             'studyspace_google_token_exp',
             String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
@@ -237,6 +241,7 @@ export default function GoogleClassroomImportModal({
     if (selectedCourseIds.size === 0 || !accessToken) return;
     setLoadingMaterials(true);
     setMaterials([]);
+    setHasLoadedMaterials(false);
     setSelectedKeys(new Set());
     setError('');
 
@@ -259,6 +264,14 @@ export default function GoogleClassroomImportModal({
           ]);
           const [matJson, annJson] = await Promise.all([matRes.json(), annRes.json()]);
 
+          if (matRes.status === 401 || annRes.status === 401 || annRes.status === 403) {
+            throw new Error(
+              annJson?.error?.message ||
+                matJson?.error?.message ||
+                'Permission needed for Announcements. Please click "Switch Google Account" to reconnect.'
+            );
+          }
+
           allResults.push(
             ...extractMaterials(matJson.courseWorkMaterial || [], 'Material', courseName),
             ...extractMaterials(annJson.announcements || [], 'Announcement', courseName)
@@ -267,6 +280,7 @@ export default function GoogleClassroomImportModal({
       );
 
       setMaterials(allResults);
+      setHasLoadedMaterials(true);
     } catch (err) {
       setError(err.message || 'Could not load course materials.');
     } finally {
@@ -629,8 +643,9 @@ export default function GoogleClassroomImportModal({
           {!loadingMaterials && selectedCourseIds.size > 0 && materials.length === 0 && (
             <div className="empty-state" style={{ padding: 18, marginBottom: 14 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                Click <strong>Load Resources</strong> above to fetch materials &amp; announcements
-                from your selected classes.
+                {hasLoadedMaterials
+                  ? 'No materials or announcement attachments found in the selected classes.'
+                  : 'Click Load Resources above to fetch materials & announcements from your selected classes.'}
               </p>
             </div>
           )}
