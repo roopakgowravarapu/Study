@@ -99,6 +99,8 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [classroomImportOpen, setClassroomImportOpen] = useState(false);
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
   const [detailResource, setDetailResource] = useState(null);
+  const [selectedResourceIds, setSelectedResourceIds] = useState(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
     const cachedSubj = getCached(`subject:${subjectId}`, 300000);
@@ -154,7 +156,12 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   useEffect(() => {
     loadData();
     setCurrentFolderId(null);
+    setSelectedResourceIds(new Set());
   }, [loadData]);
+
+  useEffect(() => {
+    setSelectedResourceIds(new Set());
+  }, [currentFolderId]);
 
   useEffect(() => {
     const close = () => setOpenMenuKey(null);
@@ -376,6 +383,45 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       loadData();
     } catch (err) {
       toast(err.message || 'Failed to delete resource.', 'error');
+    }
+  };
+
+  const toggleSelectResource = (id) => {
+    setSelectedResourceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allVisibleSelected =
+    visibleResources.length > 0 && visibleResources.every((r) => selectedResourceIds.has(r.id));
+
+  const toggleSelectAllResources = () => {
+    if (allVisibleSelected) {
+      setSelectedResourceIds(new Set());
+    } else {
+      setSelectedResourceIds(new Set(visibleResources.map((r) => r.id)));
+    }
+  };
+
+  const handleBulkDeleteResources = async () => {
+    const targets = visibleResources.filter((r) => selectedResourceIds.has(r.id));
+    if (targets.length === 0) return;
+    if (!window.confirm(`Delete ${targets.length} selected resource${targets.length > 1 ? 's' : ''}?`)) {
+      return;
+    }
+    setBulkDeleting(true);
+    try {
+      await Promise.all(targets.map((r) => deleteResource(r)));
+      toast(`Deleted ${targets.length} resource${targets.length > 1 ? 's' : ''}.`, 'success');
+      setSelectedResourceIds(new Set());
+      loadData();
+    } catch (err) {
+      toast(err.message || 'Failed to delete selected resources.', 'error');
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -626,6 +672,17 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
 
         {isOwner && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {selectedResourceIds.size > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={bulkDeleting}
+                onClick={handleBulkDeleteResources}
+              >
+                <Trash2 size={14} />{' '}
+                {bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedResourceIds.size})`}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -801,6 +858,16 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
             <table className="resource-table">
               <thead>
                 <tr>
+                  {isOwner && (
+                    <th style={{ width: 38 }}>
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllResources}
+                        aria-label="Select all resources"
+                      />
+                    </th>
+                  )}
                   <th>Name</th>
                   <th>Type</th>
                   <th>Size</th>
@@ -816,6 +883,16 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
 
                   return (
                     <tr key={res.id}>
+                      {isOwner && (
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selectedResourceIds.has(res.id)}
+                            onChange={() => toggleSelectResource(res.id)}
+                            aria-label={`Select ${res.file_name}`}
+                          />
+                        </td>
+                      )}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           {renderResourceIcon(res)}

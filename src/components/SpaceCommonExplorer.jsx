@@ -74,6 +74,8 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [resourceNameInput, setResourceNameInput] = useState('');
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
   const [classroomImportOpen, setClassroomImportOpen] = useState(false);
+  const [selectedResourceIds, setSelectedResourceIds] = useState(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const loadCommon = useCallback(async () => {
     setLoading(true);
@@ -94,7 +96,12 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   useEffect(() => {
     loadCommon();
     setCurrentFolderId(null);
+    setSelectedResourceIds(new Set());
   }, [loadCommon]);
+
+  useEffect(() => {
+    setSelectedResourceIds(new Set());
+  }, [currentFolderId]);
 
   useEffect(() => {
     const close = () => setOpenMenuKey(null);
@@ -259,6 +266,50 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
     }
   };
 
+  const deletableVisible = useMemo(
+    () => visibleResources.filter((r) => r.uploaded_by === user?.id || isSpaceOwner),
+    [visibleResources, user?.id, isSpaceOwner]
+  );
+
+  const allDeletableSelected =
+    deletableVisible.length > 0 && deletableVisible.every((r) => selectedResourceIds.has(r.id));
+
+  const toggleSelectResource = (id) => {
+    setSelectedResourceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllResources = () => {
+    if (allDeletableSelected) {
+      setSelectedResourceIds(new Set());
+    } else {
+      setSelectedResourceIds(new Set(deletableVisible.map((r) => r.id)));
+    }
+  };
+
+  const handleBulkDeleteResources = async () => {
+    const targets = deletableVisible.filter((r) => selectedResourceIds.has(r.id));
+    if (targets.length === 0) return;
+    if (!window.confirm(`Delete ${targets.length} selected common resource${targets.length > 1 ? 's' : ''}?`)) {
+      return;
+    }
+    setBulkDeleting(true);
+    try {
+      await Promise.all(targets.map((r) => deleteSpaceCommonResource(r)));
+      toast(`Deleted ${targets.length} resource${targets.length > 1 ? 's' : ''}.`, 'success');
+      setSelectedResourceIds(new Set());
+      loadCommon();
+    } catch (err) {
+      toast(err.message || 'Failed to delete selected resources.', 'error');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handlePreview = async (res) => {
     if (res.resource_type === 'link') {
       window.open(res.external_url, '_blank', 'noopener,noreferrer');
@@ -389,6 +440,17 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {selectedResourceIds.size > 0 && (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={bulkDeleting}
+              onClick={handleBulkDeleteResources}
+            >
+              <Trash2 size={14} />{' '}
+              {bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedResourceIds.size})`}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -525,6 +587,16 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
           <table className="resource-table">
             <thead>
               <tr>
+                {deletableVisible.length > 0 && (
+                  <th style={{ width: 38 }}>
+                    <input
+                      type="checkbox"
+                      checked={allDeletableSelected}
+                      onChange={toggleSelectAllResources}
+                      aria-label="Select all resources"
+                    />
+                  </th>
+                )}
                 <th>Name</th>
                 <th>Type</th>
                 <th>Size</th>
@@ -542,6 +614,18 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
 
                 return (
                   <tr key={res.id}>
+                    {deletableVisible.length > 0 && (
+                      <td>
+                        {canDelete && (
+                          <input
+                            type="checkbox"
+                            checked={selectedResourceIds.has(res.id)}
+                            onChange={() => toggleSelectResource(res.id)}
+                            aria-label={`Select ${res.file_name}`}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         {renderIcon(res)}
