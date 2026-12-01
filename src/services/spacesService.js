@@ -568,6 +568,66 @@ export async function deleteSpaceExamCountdown(countdownId) {
   if (error) throw error;
 }
 
+// ============================================================================
+// SPACE STUDY SCHEDULES
+// ============================================================================
+
+export async function getSpaceSchedules(spaceId) {
+  const { data, error } = await supabase
+    .from('space_schedules')
+    .select(
+      `
+      *,
+      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified)
+    `
+    )
+    .eq('space_id', spaceId)
+    .order('scheduled_for', { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createSpaceSchedule({
+  spaceId,
+  createdBy,
+  title,
+  description,
+  scheduledFor,
+  resourceUrl,
+}) {
+  let cleanUrl = (resourceUrl || '').trim();
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    cleanUrl = `https://${cleanUrl}`;
+  }
+
+  const { data, error } = await supabase
+    .from('space_schedules')
+    .insert({
+      space_id: spaceId,
+      created_by: createdBy,
+      title: title.trim(),
+      description: (description || '').trim(),
+      scheduled_for: scheduledFor,
+      resource_url: cleanUrl,
+    })
+    .select(
+      `
+      *,
+      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified)
+    `
+    )
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteSpaceSchedule(scheduleId) {
+  const { error } = await supabase.from('space_schedules').delete().eq('id', scheduleId);
+  if (error) throw error;
+}
+
 export async function deleteSpaceMessage(messageId) {
   const { error } = await supabase.from('space_messages').delete().eq('id', messageId);
   if (error) throw error;

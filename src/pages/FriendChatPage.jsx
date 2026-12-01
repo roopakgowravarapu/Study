@@ -7,6 +7,7 @@ import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import GifPicker, { isGifMessage, getGifUrl } from '../components/GifPicker';
+import UserProfileModal from '../components/UserProfileModal';
 import {
   getFriendsAndRequests,
   getDirectMessages,
@@ -28,6 +29,7 @@ export default function FriendChatPage() {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [gifOpen, setGifOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingChat, setLoadingChat] = useState(false);
   const [sending, setSending] = useState(false);
@@ -287,7 +289,11 @@ export default function FriendChatPage() {
                   backgroundColor: 'var(--bg-surface)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+                  onClick={() => setProfileModalOpen(true)}
+                  title="View profile"
+                >
                   <Avatar src={selectedUser.avatar_url} name={selectedUser.nickname} size={34} />
                   <div>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -461,6 +467,12 @@ export default function FriendChatPage() {
           )}
         </div>
       </div>
+
+      <UserProfileModal
+        isOpen={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        userId={selectedUser?.id}
+      />
     </div>
   );
 }

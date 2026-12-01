@@ -17,6 +17,7 @@ import {
   MessageSquare,
   UserPlus,
   Clock,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +28,7 @@ import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
 import SpaceChat from '../components/SpaceChat';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { ExamCountdownModal, ExamCountdownStrip } from '../components/ExamCountdown';
+import SpaceSchedulePanel from '../components/SpaceSchedulePanel';
 import { getBannerUrl } from '../utils/banners';
 import {
   getSpaceDetails,
@@ -524,10 +526,19 @@ export default function SpacePage() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'schedule' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('schedule')}
+        >
+          <Calendar size={15} /> Schedule
+        </button>
       </div>
 
       {activeTab === 'common' ? (
         <SpaceCommonExplorer spaceId={space.id} isSpaceOwner={isOwner} />
+      ) : activeTab === 'schedule' ? (
+        <SpaceSchedulePanel spaceId={space.id} isSpaceOwner={isOwner} />
       ) : activeTab === 'chat' ? (
         <SpaceChat
           spaceId={space.id}

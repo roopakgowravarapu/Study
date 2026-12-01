@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import UserProfileModal from '../components/UserProfileModal';
 import {
   searchUsersByUsername,
   getFriendsAndRequests,
@@ -26,6 +27,7 @@ export default function FriendsPage() {
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [profileModalUserId, setProfileModalUserId] = useState(null);
 
   const loadFriends = useCallback(async () => {
     if (!user) return;
@@ -307,7 +309,11 @@ export default function FriendsPage() {
           <div className="member-grid">
             {friends.map((friend) => (
               <div key={friend.id} className="member-card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+                  onClick={() => setProfileModalUserId(friend.id)}
+                  title="View friend profile, joined date, and friends"
+                >
                   <Avatar src={friend.avatar_url} name={friend.nickname} size={44} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -383,6 +389,12 @@ export default function FriendsPage() {
           </div>
         )}
       </div>
+
+      <UserProfileModal
+        isOpen={Boolean(profileModalUserId)}
+        onClose={() => setProfileModalUserId(null)}
+        userId={profileModalUserId}
+      />
     </div>
   );
 }

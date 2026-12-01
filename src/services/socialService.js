@@ -230,3 +230,11 @@ export async function deleteDirectMessage(messageId) {
   const { error } = await supabase.from('direct_messages').delete().eq('id', messageId);
   if (error) throw error;
 }
+
+export async function getUserPublicProfile(targetUserId) {
+  const { data, error } = await supabase.rpc('get_user_public_profile', {
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw error;
+  return data;
+}

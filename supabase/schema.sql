@@ -244,6 +244,40 @@ CREATE POLICY "Creator, space owner, or host can delete exam countdowns"
 
 GRANT ALL PRIVILEGES ON TABLE public.space_exam_countdowns TO authenticated;
 
+-- Space Study Schedules (any member can schedule study sessions / resource drops)
+CREATE TABLE IF NOT EXISTS public.space_schedules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  space_id uuid NOT NULL REFERENCES public.spaces(id) ON DELETE CASCADE,
+  created_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(trim(title)) >= 1 AND char_length(title) <= 150),
+  description text DEFAULT '',
+  scheduled_for timestamptz NOT NULL,
+  resource_url text DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_space_schedules_space ON public.space_schedules(space_id, scheduled_for ASC);
+
+ALTER TABLE public.space_schedules ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Space members can view schedules"
+  ON public.space_schedules FOR SELECT TO authenticated
+  USING (public.is_space_member(space_id, auth.uid()) OR public.is_host());
+
+CREATE POLICY "Space members can create schedules"
+  ON public.space_schedules FOR INSERT TO authenticated
+  WITH CHECK (created_by = auth.uid() AND public.is_space_member(space_id, auth.uid()));
+
+CREATE POLICY "Creator, space owner, or host can delete schedules"
+  ON public.space_schedules FOR DELETE TO authenticated
+  USING (
+    created_by = auth.uid()
+    OR public.is_space_owner(space_id, auth.uid())
+    OR public.is_host()
+  );
+
+GRANT ALL PRIVILEGES ON TABLE public.space_schedules TO authenticated;
+
 -- Space Join Requests (requires Space owner or Host approval to join)
 CREATE TABLE IF NOT EXISTS public.space_join_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1709,3 +1743,64 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.set_space_member_chat_muted(uuid, uuid, boolean) TO authenticated;
+
+-- Public profile + friends list for viewing a friend's profile (never exposes email)
+CREATE OR REPLACE FUNCTION public.get_user_public_profile(p_target_user_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_profile jsonb;
+  v_friends jsonb;
+  v_spaces_count int;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT jsonb_build_object(
+    'id', p.id,
+    'username', p.username,
+    'nickname', p.nickname,
+    'avatar_url', p.avatar_url,
+    'bio', p.bio,
+    'is_verified', p.is_verified,
+    'created_at', p.created_at
+  )
+  INTO v_profile
+  FROM public.profiles p
+  WHERE p.id = p_target_user_id;
+
+  IF v_profile IS NULL THEN
+    RAISE EXCEPTION 'User not found.';
+  END IF;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', fp.id,
+    'username', fp.username,
+    'nickname', fp.nickname,
+    'avatar_url', fp.avatar_url,
+    'is_verified', fp.is_verified
+  )), '[]'::jsonb)
+  INTO v_friends
+  FROM public.friendships f
+  JOIN public.profiles fp
+    ON fp.id = CASE WHEN f.user_one_id = p_target_user_id THEN f.user_two_id ELSE f.user_one_id END
+  WHERE f.user_one_id = p_target_user_id OR f.user_two_id = p_target_user_id;
+
+  SELECT count(*)::int INTO v_spaces_count
+  FROM public.space_members
+  WHERE user_id = p_target_user_id;
+
+  RETURN jsonb_build_object(
+    'profile', v_profile,
+    'friends', v_friends,
+    'spaces_count', v_spaces_count
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_user_public_profile(uuid) TO authenticated;
