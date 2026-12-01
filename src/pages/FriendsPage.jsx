@@ -199,7 +199,11 @@ export default function FriendsPage() {
                     <div>
                       <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <span>{u.nickname}</span>
-                        <VerifiedBadge globalVerified={u.is_verified} size={14} />
+                        <VerifiedBadge
+                          isOwner={u.is_platform_owner}
+                          globalVerified={u.is_verified}
+                          size={14}
+                        />
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{u.username}</div>
                     </div>
@@ -318,7 +322,11 @@ export default function FriendsPage() {
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <span>{friend.nickname}</span>
-                      <VerifiedBadge globalVerified={friend.is_verified} size={14} />
+                      <VerifiedBadge
+                        isOwner={friend.is_platform_owner}
+                        globalVerified={friend.is_verified}
+                        size={14}
+                      />
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                       @{friend.username}

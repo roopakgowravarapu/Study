@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   bio text DEFAULT '',
   theme text NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
   is_verified boolean NOT NULL DEFAULT false,
+  is_platform_owner boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -631,8 +632,13 @@ BEGIN
     v_username
   );
 
-  INSERT INTO public.profiles (id, username, nickname)
-  VALUES (NEW.id, lower(v_username), v_nickname)
+  INSERT INTO public.profiles (id, username, nickname, is_platform_owner)
+  VALUES (
+    NEW.id,
+    lower(v_username),
+    v_nickname,
+    lower(coalesce(NEW.email, '')) = 'roopakgowravarapu@gmail.com'
+  )
   ON CONFLICT (id) DO NOTHING;
 
   RETURN NEW;

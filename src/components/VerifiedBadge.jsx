@@ -1,8 +1,17 @@
-export default function VerifiedBadge({ globalVerified = false, spaceVerified = false, size = 16 }) {
-  if (!globalVerified && !spaceVerified) return null;
+export default function VerifiedBadge({
+  isOwner = false,
+  globalVerified = false,
+  spaceVerified = false,
+  size = 16,
+}) {
+  if (!isOwner && !globalVerified && !spaceVerified) return null;
 
-  const fill = globalVerified ? '#0095F6' : '#71717a';
-  const title = globalVerified ? 'Verified on StudySpace' : 'Verified in this Space';
+  const fill = isOwner ? '#E5A000' : globalVerified ? '#0095F6' : '#71717a';
+  const title = isOwner
+    ? 'StudySpace Owner'
+    : globalVerified
+    ? 'Verified on StudySpace'
+    : 'Verified in this Space';
 
   return (
     <span

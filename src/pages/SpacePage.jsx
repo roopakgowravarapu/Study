@@ -617,6 +617,7 @@ export default function SpacePage() {
                       >
                         <span>{displayName}</span>
                         <VerifiedBadge
+                          isOwner={prof.is_platform_owner}
                           globalVerified={prof.is_verified}
                           spaceVerified={m.is_verified}
                         />

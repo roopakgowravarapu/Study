@@ -7,6 +7,7 @@ import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { isHostUser } from '../services/hostService';
 import { getMySpaces } from '../services/spacesService';
 import { getFriendsAndRequests } from '../services/socialService';
 import { formatDate, validateUsername } from '../utils/formatters';
@@ -235,7 +236,11 @@ export default function ProfilePage() {
           <div>
             <div style={{ fontWeight: 600, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span>{profile?.nickname}</span>
-              <VerifiedBadge globalVerified={profile?.is_verified} size={16} />
+              <VerifiedBadge
+                isOwner={profile?.is_platform_owner || isHostUser(user)}
+                globalVerified={profile?.is_verified}
+                size={16}
+              />
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
               @{profile?.username}

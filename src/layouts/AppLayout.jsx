@@ -278,7 +278,11 @@ export default function AppLayout() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Users size={13} />
               <span>@{profile?.username || 'student'}</span>
-              <VerifiedBadge globalVerified={profile?.is_verified} size={13} />
+              <VerifiedBadge
+                isOwner={profile?.is_platform_owner || isHostUser(user)}
+                globalVerified={profile?.is_verified}
+                size={13}
+              />
             </div>
           </div>
         </aside>

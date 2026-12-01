@@ -168,7 +168,7 @@ export default function GoogleClassroomImportModal({
     sessionStorage.removeItem('studyspace_google_token_exp');
     if (window.google?.accounts?.oauth2 && accessToken) {
       try {
-        window.google.accounts.oauth2.revoke(accessToken, () => {});
+        window.google.accounts.oauth2.revoke(accessToken, () => { });
       } catch {
         // Ignore revoke error
       }
@@ -298,8 +298,8 @@ export default function GoogleClassroomImportModal({
       if (matRes.status === 401 || annRes.status === 401 || annRes.status === 403) {
         throw new Error(
           annJson?.error?.message ||
-            matJson?.error?.message ||
-            'Permission needed for Announcements. Please click "Switch Google Account" to reconnect.'
+          matJson?.error?.message ||
+          'Permission needed for Announcements. Please click "Switch Google Account" to reconnect.'
         );
       }
 

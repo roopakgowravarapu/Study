@@ -30,6 +30,7 @@ import { getBannerUrl } from '../utils/banners';
 import { getCached, getLocalCached, setLocalCached } from '../utils/cache';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { isHostUser } from '../services/hostService';
 import { ExamCountdownStrip } from '../components/ExamCountdown';
 
 export default function DashboardPage() {
@@ -173,7 +174,11 @@ export default function DashboardPage() {
           >
             <span>Welcome back,</span>
             <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
-            <VerifiedBadge globalVerified={profile?.is_verified} size={15} />
+            <VerifiedBadge
+              isOwner={profile?.is_platform_owner || isHostUser(user)}
+              globalVerified={profile?.is_verified}
+              size={15}
+            />
           </p>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>
             My Workspace
@@ -368,7 +373,11 @@ export default function DashboardPage() {
                         style={{ display: 'flex', alignItems: 'center', gap: 5 }}
                       >
                         <span>{item.owner?.nickname || profile?.nickname || 'You'}</span>
-                        <VerifiedBadge globalVerified={item.owner?.is_verified ?? profile?.is_verified} size={13} />
+                        <VerifiedBadge
+                          isOwner={item.owner?.is_platform_owner ?? (profile?.is_platform_owner || isHostUser(user))}
+                          globalVerified={item.owner?.is_verified ?? profile?.is_verified}
+                          size={13}
+                        />
                         <span>— Personal</span>
                       </p>
                     </div>
@@ -481,7 +490,11 @@ export default function DashboardPage() {
                       style={{ display: 'flex', alignItems: 'center', gap: 5 }}
                     >
                       <span>Created by {item.owner?.nickname || 'Member'}</span>
-                      <VerifiedBadge globalVerified={item.owner?.is_verified} size={13} />
+                      <VerifiedBadge
+                        isOwner={item.owner?.is_platform_owner}
+                        globalVerified={item.owner?.is_verified}
+                        size={13}
+                      />
                       <span>— Space</span>
                     </p>
                   </div>

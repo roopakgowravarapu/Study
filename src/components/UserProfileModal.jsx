@@ -39,7 +39,11 @@ export default function UserProfileModal({ isOpen, onClose, userId }) {
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontWeight: 700, fontSize: 18, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span>{prof.nickname}</span>
-                <VerifiedBadge globalVerified={prof.is_verified} size={17} />
+                <VerifiedBadge
+                  isOwner={prof.is_platform_owner}
+                  globalVerified={prof.is_verified}
+                  size={17}
+                />
               </div>
               <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>@{prof.username}</div>
               <div
@@ -121,7 +125,11 @@ export default function UserProfileModal({ isOpen, onClose, userId }) {
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
                         <span>{f.nickname}</span>
-                        <VerifiedBadge globalVerified={f.is_verified} size={13} />
+                        <VerifiedBadge
+                          isOwner={f.is_platform_owner}
+                          globalVerified={f.is_verified}
+                          size={13}
+                        />
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                         @{f.username}

@@ -336,7 +336,11 @@ export default function FriendChatPage() {
                       >
                         {f.nickname}
                       </span>
-                      <VerifiedBadge globalVerified={f.is_verified} size={13} />
+                      <VerifiedBadge
+                        isOwner={f.is_platform_owner}
+                        globalVerified={f.is_verified}
+                        size={13}
+                      />
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       @{f.username} {!isUserFriend && '• Message request'}
@@ -390,7 +394,11 @@ export default function FriendChatPage() {
                   <div>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <span>{selectedUser.nickname}</span>
-                      <VerifiedBadge globalVerified={selectedUser.is_verified} size={14} />
+                      <VerifiedBadge
+                        isOwner={selectedUser.is_platform_owner}
+                        globalVerified={selectedUser.is_verified}
+                        size={14}
+                      />
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       @{selectedUser.username} {isFriend ? '• Friends' : '• Not friends yet'}
