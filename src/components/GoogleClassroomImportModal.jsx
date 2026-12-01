@@ -1,14 +1,24 @@
-import { useState, useEffect } from 'react';
-import { GraduationCap, CheckSquare, Square, Download, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import {
+  GraduationCap,
+  CheckSquare,
+  Square,
+  Download,
+  AlertCircle,
+  ExternalLink,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import Modal from './Modal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { uploadFileResource, addLinkResource } from '../services/resourcesService';
 
+const MAX_SELECTED_COURSES = 5;
+
 const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
   'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
-  'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
   'https://www.googleapis.com/auth/classroom.announcements.readonly',
   'https://www.googleapis.com/auth/drive.readonly',
 ].join(' ');
@@ -36,7 +46,7 @@ function loadGisScript() {
   });
 }
 
-function extractMaterials(items = [], sourceLabel = 'Material') {
+function extractMaterials(items = [], sourceLabel = 'Material', courseName = '') {
   const results = [];
   for (const item of items) {
     const parentTitle =
@@ -47,26 +57,29 @@ function extractMaterials(items = [], sourceLabel = 'Material') {
       if (mat.driveFile?.driveFile) {
         const df = mat.driveFile.driveFile;
         results.push({
-          key: `drive-${sourceLabel}-${df.id}-${results.length}`,
+          key: `drive-${courseName}-${sourceLabel}-${df.id}-${results.length}`,
           type: 'drive',
           sourceLabel,
+          courseName,
           fileId: df.id,
           title: df.title || parentTitle,
           alternateLink: df.alternateLink,
         });
       } else if (mat.link) {
         results.push({
-          key: `link-${sourceLabel}-${mat.link.url}-${results.length}`,
+          key: `link-${courseName}-${sourceLabel}-${mat.link.url}-${results.length}`,
           type: 'link',
           sourceLabel,
+          courseName,
           title: mat.link.title || parentTitle,
           url: mat.link.url,
         });
       } else if (mat.youtubeVideo) {
         results.push({
-          key: `yt-${sourceLabel}-${mat.youtubeVideo.id}-${results.length}`,
+          key: `yt-${courseName}-${sourceLabel}-${mat.youtubeVideo.id}-${results.length}`,
           type: 'link',
           sourceLabel,
+          courseName,
           title: mat.youtubeVideo.title || parentTitle,
           url: mat.youtubeVideo.alternateLink || `https://www.youtube.com/watch?v=${mat.youtubeVideo.id}`,
         });
@@ -98,10 +111,13 @@ export default function GoogleClassroomImportModal({
     return saved && Date.now() < exp ? saved : '';
   });
   const [courses, setCourses] = useState([]);
-  const [selectedCourseId, setSelectedCourseId] = useState('');
+  const [courseSearch, setCourseSearch] = useState('');
+  const [selectedCourseIds, setSelectedCourseIds] = useState(new Set());
   const [materials, setMaterials] = useState([]);
+  const [resourceSearch, setResourceSearch] = useState('');
   const [selectedKeys, setSelectedKeys] = useState(new Set());
   const [loading, setLoading] = useState(false);
+  const [loadingMaterials, setLoadingMaterials] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
 
@@ -142,9 +158,11 @@ export default function GoogleClassroomImportModal({
     }
     setAccessToken('');
     setCourses([]);
-    setSelectedCourseId('');
+    setSelectedCourseIds(new Set());
     setMaterials([]);
     setSelectedKeys(new Set());
+    setCourseSearch('');
+    setResourceSearch('');
     setError('');
   };
 
@@ -199,47 +217,83 @@ export default function GoogleClassroomImportModal({
     }
   };
 
-  const handleSelectCourse = async (courseId) => {
-    setSelectedCourseId(courseId);
+  const toggleCourse = (courseId) => {
+    setSelectedCourseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(courseId)) {
+        next.delete(courseId);
+      } else {
+        if (next.size >= MAX_SELECTED_COURSES) {
+          toast(`You can select up to ${MAX_SELECTED_COURSES} classes at a time.`, 'info');
+          return prev;
+        }
+        next.add(courseId);
+      }
+      return next;
+    });
+  };
+
+  const handleLoadSelectedCourses = async () => {
+    if (selectedCourseIds.size === 0 || !accessToken) return;
+    setLoadingMaterials(true);
     setMaterials([]);
     setSelectedKeys(new Set());
-    if (!courseId || !accessToken) return;
-
-    setLoading(true);
     setError('');
-    try {
-      const [matRes, cwRes, annRes] = await Promise.all([
-        fetch(
-          `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
-        ),
-        fetch(
-          `https://classroom.googleapis.com/v1/courses/${courseId}/courseWork?pageSize=50`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
-        ),
-        fetch(
-          `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
-        ),
-      ]);
-      const [matJson, cwJson, annJson] = await Promise.all([
-        matRes.json(),
-        cwRes.json(),
-        annRes.json(),
-      ]);
 
-      const combined = [
-        ...extractMaterials(matJson.courseWorkMaterial || [], 'Material'),
-        ...extractMaterials(cwJson.courseWork || [], 'Assignment'),
-        ...extractMaterials(annJson.announcements || [], 'Announcement'),
-      ];
-      setMaterials(combined);
+    try {
+      const courseMap = new Map(courses.map((c) => [c.id, c.name]));
+      const allResults = [];
+
+      await Promise.all(
+        Array.from(selectedCourseIds).map(async (courseId) => {
+          const courseName = courseMap.get(courseId) || 'Course';
+          const [matRes, annRes] = await Promise.all([
+            fetch(
+              `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
+              { headers: { Authorization: `Bearer ${accessToken}` } }
+            ),
+            fetch(
+              `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
+              { headers: { Authorization: `Bearer ${accessToken}` } }
+            ),
+          ]);
+          const [matJson, annJson] = await Promise.all([matRes.json(), annRes.json()]);
+
+          allResults.push(
+            ...extractMaterials(matJson.courseWorkMaterial || [], 'Material', courseName),
+            ...extractMaterials(annJson.announcements || [], 'Announcement', courseName)
+          );
+        })
+      );
+
+      setMaterials(allResults);
     } catch (err) {
       setError(err.message || 'Could not load course materials.');
     } finally {
-      setLoading(false);
+      setLoadingMaterials(false);
     }
   };
+
+  const filteredCourses = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
+    if (!q) return courses;
+    return courses.filter(
+      (c) =>
+        c.name?.toLowerCase().includes(q) ||
+        c.section?.toLowerCase().includes(q)
+    );
+  }, [courses, courseSearch]);
+
+  const filteredMaterials = useMemo(() => {
+    const q = resourceSearch.trim().toLowerCase();
+    if (!q) return materials;
+    return materials.filter(
+      (m) =>
+        m.title?.toLowerCase().includes(q) ||
+        m.courseName?.toLowerCase().includes(q) ||
+        m.sourceLabel?.toLowerCase().includes(q)
+    );
+  }, [materials, resourceSearch]);
 
   const toggleSelect = (key) => {
     setSelectedKeys((prev) => {
@@ -269,7 +323,6 @@ export default function GoogleClassroomImportModal({
           await saveLink(item.title, item.url);
           importedCount += 1;
         } else if (item.type === 'drive') {
-          // Fetch metadata to check if it's a native Google Doc/Slide/Sheet or binary file (PDF/DOCX/etc.)
           const metaRes = await fetch(
             `https://www.googleapis.com/drive/v3/files/${item.fileId}?fields=id,name,mimeType`,
             { headers: { Authorization: `Bearer ${accessToken}` } }
@@ -286,7 +339,6 @@ export default function GoogleClassroomImportModal({
           });
 
           if (!fileRes.ok) {
-            // Fallback to link if Drive restricts binary download
             if (item.alternateLink) {
               await saveLink(item.title, item.alternateLink);
               importedCount += 1;
@@ -319,7 +371,7 @@ export default function GoogleClassroomImportModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Import from Google Classroom" maxWidth={600}>
+    <Modal isOpen={isOpen} onClose={onClose} title="Import from Google Classroom" maxWidth={640}>
       {error && (
         <div className="alert alert-error">
           <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -330,8 +382,8 @@ export default function GoogleClassroomImportModal({
       {!accessToken ? (
         <div>
           <p style={{ margin: '0 0 14px', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            Connect your Google account to browse your Google Classroom courses and import PDFs,
-            slides, and links directly into this folder.
+            Connect your Google account to select up to 5 Google Classroom classes and import
+            materials &amp; announcement files into this folder.
           </p>
 
           {!envClientId && (
@@ -362,6 +414,7 @@ export default function GoogleClassroomImportModal({
         </div>
       ) : (
         <div>
+          {/* Connected Account Bar */}
           <div
             style={{
               display: 'flex',
@@ -390,86 +443,197 @@ export default function GoogleClassroomImportModal({
             </button>
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Select Google Classroom Course</label>
-            <select
-              className="form-select"
-              value={selectedCourseId}
-              onChange={(e) => handleSelectCourse(e.target.value)}
-            >
-              <option value="">Choose a course...</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} {c.section ? `(${c.section})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {loading ? (
-            <div style={{ padding: 20, color: 'var(--text-secondary)' }}>
-              Loading course materials...
-            </div>
-          ) : selectedCourseId && materials.length === 0 ? (
-            <div className="empty-state" style={{ padding: 24 }}>
-              <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-                No downloadable materials or links found in this course.
-              </p>
-            </div>
-          ) : materials.length > 0 ? (
+          {/* Step 1: Select up to 5 Classes */}
+          <div style={{ marginBottom: 14 }}>
             <div
               style={{
-                maxHeight: 280,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 6,
+                gap: 8,
+              }}
+            >
+              <label className="form-label" style={{ margin: 0 }}>
+                Select Classes ({selectedCourseIds.size}/{MAX_SELECTED_COURSES} max)
+              </label>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={selectedCourseIds.size === 0 || loadingMaterials}
+                onClick={handleLoadSelectedCourses}
+              >
+                <Search size={13} />
+                {loadingMaterials ? 'Loading...' : 'Load Resources'}
+              </button>
+            </div>
+
+            <div style={{ position: 'relative', marginBottom: 8 }}>
+              <Search
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                type="search"
+                className="form-input"
+                style={{ paddingLeft: 32, paddingTop: 6, paddingBottom: 6, fontSize: 13 }}
+                placeholder="Search classes..."
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+              />
+            </div>
+
+            <div
+              style={{
+                maxHeight: 150,
                 overflowY: 'auto',
                 border: '1px solid var(--border)',
                 borderRadius: 'var(--radius-md)',
-                marginBottom: 16,
               }}
             >
-              {materials.map((m) => {
-                const checked = selectedKeys.has(m.key);
-                return (
-                  <div
-                    key={m.key}
-                    onClick={() => toggleSelect(m.key)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '10px 12px',
-                      borderBottom: '1px solid var(--border)',
-                      cursor: 'pointer',
-                      backgroundColor: checked ? 'var(--accent-subtle)' : 'transparent',
-                    }}
-                  >
-                    {checked ? (
-                      <CheckSquare size={16} color="var(--accent)" />
-                    ) : (
-                      <Square size={16} color="var(--text-muted)" />
-                    )}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 500, fontSize: 13.5 }}>{m.title}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {m.sourceLabel} • {m.type === 'drive' ? 'Drive File (uploads to StudySpace)' : 'External Link'}
-                      </div>
+              {loading ? (
+                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>
+                  Loading classes...
+                </div>
+              ) : filteredCourses.length === 0 ? (
+                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>
+                  No matching classes found.
+                </div>
+              ) : (
+                filteredCourses.map((c) => {
+                  const checked = selectedCourseIds.has(c.id);
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => toggleCourse(c.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderBottom: '1px solid var(--border)',
+                        cursor: 'pointer',
+                        backgroundColor: checked ? 'var(--accent-subtle)' : 'transparent',
+                        fontSize: 13,
+                      }}
+                    >
+                      {checked ? (
+                        <CheckSquare size={15} color="var(--accent)" />
+                      ) : (
+                        <Square size={15} color="var(--text-muted)" />
+                      )}
+                      <span style={{ fontWeight: checked ? 600 : 400 }}>
+                        {c.name} {c.section ? `(${c.section})` : ''}
+                      </span>
                     </div>
-                    {(m.url || m.alternateLink) && (
-                      <a
-                        href={m.url || m.alternateLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="btn-icon"
-                        title="Open in Google"
-                      >
-                        <ExternalLink size={14} />
-                      </a>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
-          ) : null}
+          </div>
+
+          {/* Step 2: Search & Select Resources */}
+          {materials.length > 0 && (
+            <div>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                <div style={{ position: 'relative', flex: 1 }}>
+                  <Search
+                    size={14}
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--text-muted)',
+                    }}
+                  />
+                  <input
+                    type="search"
+                    className="form-input"
+                    style={{ paddingLeft: 32, paddingTop: 6, paddingBottom: 6, fontSize: 13 }}
+                    placeholder="Search resources by name, class, or type..."
+                    value={resourceSearch}
+                    onChange={(e) => setResourceSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  maxHeight: 220,
+                  overflowY: 'auto',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  marginBottom: 16,
+                }}
+              >
+                {filteredMaterials.length === 0 ? (
+                  <div style={{ padding: 14, fontSize: 13, color: 'var(--text-muted)' }}>
+                    No resources match &ldquo;{resourceSearch}&rdquo;.
+                  </div>
+                ) : (
+                  filteredMaterials.map((m) => {
+                    const checked = selectedKeys.has(m.key);
+                    return (
+                      <div
+                        key={m.key}
+                        onClick={() => toggleSelect(m.key)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '9px 12px',
+                          borderBottom: '1px solid var(--border)',
+                          cursor: 'pointer',
+                          backgroundColor: checked ? 'var(--accent-subtle)' : 'transparent',
+                        }}
+                      >
+                        {checked ? (
+                          <CheckSquare size={16} color="var(--accent)" />
+                        ) : (
+                          <Square size={16} color="var(--text-muted)" />
+                        )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 500, fontSize: 13.5 }}>{m.title}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {m.courseName} • {m.sourceLabel} •{' '}
+                            {m.type === 'drive' ? 'Drive File' : 'External Link'}
+                          </div>
+                        </div>
+                        {(m.url || m.alternateLink) && (
+                          <a
+                            href={m.url || m.alternateLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="btn-icon"
+                            title="Open in Google"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {!loadingMaterials && selectedCourseIds.size > 0 && materials.length === 0 && (
+            <div className="empty-state" style={{ padding: 18, marginBottom: 14 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                Click <strong>Load Resources</strong> above to fetch materials &amp; announcements
+                from your selected classes.
+              </p>
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -482,9 +646,7 @@ export default function GoogleClassroomImportModal({
               onClick={handleImport}
             >
               <Download size={15} />
-              {importing
-                ? 'Importing...'
-                : `Import Selected (${selectedKeys.size})`}
+              {importing ? 'Importing...' : `Import Selected (${selectedKeys.size})`}
             </button>
           </div>
         </div>
