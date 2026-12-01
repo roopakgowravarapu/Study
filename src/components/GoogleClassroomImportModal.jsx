@@ -19,6 +19,10 @@ import { uploadFileResource, addLinkResource } from '../services/resourcesServic
 const MAX_SELECTED_COURSES = 5;
 const SCOPE_VERSION = 'v2-announcements';
 const SAVED_COURSES_KEY = 'studyspace_saved_classroom_ids';
+const TOKEN_KEY = 'studyspace_google_token';
+const TOKEN_EXP_KEY = 'studyspace_google_token_exp';
+const SCOPE_VER_KEY = 'studyspace_google_scope_v';
+const CONNECTED_FLAG_KEY = 'studyspace_google_was_connected';
 
 const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/classroom.courses.readonly',
@@ -110,9 +114,9 @@ export default function GoogleClassroomImportModal({
     () => envClientId || localStorage.getItem('studyspace_google_client_id') || ''
   );
   const [accessToken, setAccessToken] = useState(() => {
-    const saved = sessionStorage.getItem('studyspace_google_token');
-    const exp = Number(sessionStorage.getItem('studyspace_google_token_exp') || 0);
-    const ver = sessionStorage.getItem('studyspace_google_scope_v');
+    const saved = localStorage.getItem(TOKEN_KEY);
+    const exp = Number(localStorage.getItem(TOKEN_EXP_KEY) || 0);
+    const ver = localStorage.getItem(SCOPE_VER_KEY);
     return saved && ver === SCOPE_VERSION && Date.now() < exp ? saved : '';
   });
 
@@ -138,37 +142,102 @@ export default function GoogleClassroomImportModal({
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
 
+  const requestSilentRefresh = async () => {
+    const cleanId = clientId.trim();
+    if (!cleanId) return null;
+    try {
+      await loadGisScript();
+      return await new Promise((resolve) => {
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: cleanId,
+          scope: GOOGLE_SCOPES,
+          callback: (resp) => {
+            if (resp.error || !resp.access_token) {
+              resolve(null);
+              return;
+            }
+            localStorage.setItem(TOKEN_KEY, resp.access_token);
+            localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
+            localStorage.setItem(CONNECTED_FLAG_KEY, 'true');
+            localStorage.setItem(
+              TOKEN_EXP_KEY,
+              String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
+            );
+            setAccessToken(resp.access_token);
+            resolve(resp.access_token);
+          },
+        });
+        tokenClient.requestAccessToken({ prompt: '' });
+      });
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     setError('');
-    if (accessToken && courses.length === 0) {
-      setLoading(true);
-      fetch('https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50', {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      })
-        .then(async (res) => {
+
+    const initLoad = async () => {
+      let token = accessToken;
+      if (
+        !token &&
+        localStorage.getItem(CONNECTED_FLAG_KEY) === 'true' &&
+        localStorage.getItem(SCOPE_VER_KEY) === SCOPE_VERSION
+      ) {
+        setLoading(true);
+        token = await requestSilentRefresh();
+        if (!token) {
+          setLoading(false);
+          return;
+        }
+      }
+
+      if (token && courses.length === 0) {
+        setLoading(true);
+        try {
+          let res = await fetch(
+            'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50',
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (res.status === 401) {
+            const fresh = await requestSilentRefresh();
+            if (fresh) {
+              token = fresh;
+              res = await fetch(
+                'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50',
+                { headers: { Authorization: `Bearer ${fresh}` } }
+              );
+            }
+          }
           const data = await res.json();
           if (!res.ok) {
             if (res.status === 401) {
-              sessionStorage.removeItem('studyspace_google_token');
+              localStorage.removeItem(TOKEN_KEY);
               setAccessToken('');
               return;
             }
             throw new Error(data.error?.message || 'Could not load Google Classroom courses.');
           }
           setCourses(data.courses || []);
-        })
-        .catch((err) => setError(err.message))
-        .finally(() => setLoading(false));
-    }
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      }
+    };
+
+    initLoad();
   }, [isOpen, accessToken, courses.length]);
 
   const handleSwitchAccount = () => {
-    sessionStorage.removeItem('studyspace_google_token');
-    sessionStorage.removeItem('studyspace_google_token_exp');
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_EXP_KEY);
+    localStorage.removeItem(CONNECTED_FLAG_KEY);
     if (window.google?.accounts?.oauth2 && accessToken) {
       try {
-        window.google.accounts.oauth2.revoke(accessToken, () => { });
+        window.google.accounts.oauth2.revoke(accessToken, () => {});
       } catch {
         // Ignore revoke error
       }
@@ -205,10 +274,11 @@ export default function GoogleClassroomImportModal({
             return;
           }
           setAccessToken(resp.access_token);
-          sessionStorage.setItem('studyspace_google_token', resp.access_token);
-          sessionStorage.setItem('studyspace_google_scope_v', SCOPE_VERSION);
-          sessionStorage.setItem(
-            'studyspace_google_token_exp',
+          localStorage.setItem(TOKEN_KEY, resp.access_token);
+          localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
+          localStorage.setItem(CONNECTED_FLAG_KEY, 'true');
+          localStorage.setItem(
+            TOKEN_EXP_KEY,
             String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
           );
           try {
@@ -282,15 +352,21 @@ export default function GoogleClassroomImportModal({
     setError('');
 
     try {
+      let tokenToUse = accessToken;
+      if (Date.now() >= Number(localStorage.getItem(TOKEN_EXP_KEY) || 0)) {
+        const fresh = await requestSilentRefresh();
+        if (fresh) tokenToUse = fresh;
+      }
+
       const courseName = courses.find((c) => c.id === courseId)?.name || 'Course';
       const [matRes, annRes] = await Promise.all([
         fetch(
           `https://classroom.googleapis.com/v1/courses/${courseId}/courseWorkMaterials?pageSize=50`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
+          { headers: { Authorization: `Bearer ${tokenToUse}` } }
         ),
         fetch(
           `https://classroom.googleapis.com/v1/courses/${courseId}/announcements?pageSize=50`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
+          { headers: { Authorization: `Bearer ${tokenToUse}` } }
         ),
       ]);
       const [matJson, annJson] = await Promise.all([matRes.json(), annRes.json()]);
