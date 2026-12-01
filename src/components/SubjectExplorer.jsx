@@ -20,6 +20,7 @@ import {
   Share2,
   ArrowLeft,
   Info,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +28,7 @@ import { supabase } from '../supabase/client';
 import Modal from './Modal';
 import VerifiedBadge from './VerifiedBadge';
 import { EditSubjectModal, ShareSubjectModal } from './WorkspaceModals';
+import GoogleClassroomImportModal from './GoogleClassroomImportModal';
 import {
   getSubjectById,
   getFoldersBySubject,
@@ -92,6 +94,7 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
 
   const [editSubjectOpen, setEditSubjectOpen] = useState(false);
   const [shareSubjectOpen, setShareSubjectOpen] = useState(false);
+  const [classroomImportOpen, setClassroomImportOpen] = useState(false);
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
   const [detailResource, setDetailResource] = useState(null);
 
@@ -618,6 +621,13 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
               onClick={() => setLinkModalOpen(true)}
             >
               <Link2 size={15} /> Add Link
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setClassroomImportOpen(true)}
+            >
+              <GraduationCap size={15} /> Import from Classroom
             </button>
             <button
               type="button"
@@ -1246,6 +1256,14 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
         onClose={() => setShareSubjectOpen(false)}
         subject={subject}
         onChanged={loadData}
+      />
+
+      <GoogleClassroomImportModal
+        isOpen={classroomImportOpen}
+        onClose={() => setClassroomImportOpen(false)}
+        subjectId={subjectId}
+        folderId={currentFolderId}
+        onImported={loadData}
       />
     </div>
   );
