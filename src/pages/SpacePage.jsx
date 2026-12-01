@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Copy,
@@ -49,6 +49,7 @@ import {
 import { getFriendsAndRequests } from '../services/socialService';
 import { isHostUser } from '../services/hostService';
 import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 
 export default function SpacePage() {
   const { spaceId } = useParams();
@@ -82,9 +83,31 @@ export default function SpacePage() {
   const [transferTarget, setTransferTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const loadSpace = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+
+  const applySpaceData = useCallback((sp, mems, unreadMap, reqs, cdns) => {
+    setSpace(sp);
+    setMembers(mems);
+    if (!settingsOpenRef.current) {
+      setEditName(sp.name || '');
+      setEditDesc(sp.description || '');
+      setEditBanner(sp.banner_url || '');
+      setEditChatEnabled(sp.chat_enabled !== false);
+      setEditRequireApproval(sp.require_approval !== false);
+    }
+    setUnreadChatCount(unreadMap[spaceId] || 0);
+    setJoinRequests(reqs);
+    setCountdowns(cdns);
+  }, [spaceId]);
+
+  const loadSpace = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [sp, mems, unreadMap, reqs, cdns] = await Promise.all([
         getSpaceDetails(spaceId),
@@ -93,52 +116,48 @@ export default function SpacePage() {
         getSpaceJoinRequests(spaceId).catch(() => []),
         getSpaceExamCountdowns(spaceId).catch(() => []),
       ]);
-      setSpace(sp);
-      setMembers(mems);
-      setEditName(sp.name || '');
-      setEditDesc(sp.description || '');
-      setEditBanner(sp.banner_url || '');
-      setEditChatEnabled(sp.chat_enabled !== false);
-      setEditRequireApproval(sp.require_approval !== false);
-      setUnreadChatCount(unreadMap[spaceId] || 0);
-      setJoinRequests(reqs);
-      setCountdowns(cdns);
+      applySpaceData(sp, mems, unreadMap, reqs, cdns);
     } catch (err) {
-      setError(err.message || 'Space not found or you are not a member.');
+      if (!silent) {
+        setError(err.message || 'Space not found or you are not a member.');
+      } else {
+        toast('You no longer have access to this Space.', 'info');
+        navigate('/dashboard', { replace: true });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [spaceId]);
+  }, [spaceId, applySpaceData, toast, navigate]);
 
   useEffect(() => {
-    loadSpace();
+    loadSpace(false);
   }, [loadSpace]);
 
-  useEffect(() => {
-    if (!supabase || !spaceId) return;
-    const channel = supabase
-      .channel(`space-live-${spaceId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'space_messages', filter: `space_id=eq.${spaceId}` },
-        (payload) => {
-          if (payload.new?.sender_id !== user?.id && activeTab !== 'chat') {
+  const silentRefreshSpace = useCallback(() => {
+    loadSpace(true);
+  }, [loadSpace]);
+
+  useRealtimeTables(
+    `space-live-${spaceId}`,
+    [
+      {
+        table: 'space_messages',
+        event: 'INSERT',
+        filter: `space_id=eq.${spaceId}`,
+        onEvent: (payload) => {
+          if (payload.new?.sender_id !== user?.id && activeTabRef.current !== 'chat') {
             setUnreadChatCount((c) => c + 1);
           }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'space_members', filter: `space_id=eq.${spaceId}` },
-        () => {
-          getSpaceMembers(spaceId).then(setMembers).catch(() => {});
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [spaceId, user?.id, activeTab]);
+        },
+      },
+      { table: 'space_members', event: '*', filter: `space_id=eq.${spaceId}` },
+      { table: 'space_join_requests', event: '*', filter: `space_id=eq.${spaceId}` },
+      { table: 'spaces', event: '*', filter: `id=eq.${spaceId}` },
+      { table: 'space_exam_countdowns', event: '*', filter: `space_id=eq.${spaceId}` },
+    ],
+    silentRefreshSpace,
+    Boolean(supabase && spaceId)
+  );
 
   const isOwner = Boolean(space && user && space.owner_id === user.id);
   const canApproveRequests = isOwner || isHostUser(user);

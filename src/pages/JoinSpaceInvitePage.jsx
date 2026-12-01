@@ -1,38 +1,98 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Users, Check, X, ShieldAlert } from 'lucide-react';
 import { supabase } from '../supabase/client';
 import { joinSpaceByCode } from '../services/spacesService';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useRealtimeTables } from '../utils/realtime';
 import { getBannerUrl } from '../utils/banners';
 
 export default function JoinSpaceInvitePage() {
   const { spaceCode } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { toast } = useToast();
 
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [requestSent, setRequestSent] = useState(false);
+  const [requestDeclined, setRequestDeclined] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadPreview = useCallback(async (silent = false) => {
     if (!spaceCode) return;
-    setLoading(true);
-    setError('');
-    supabase
-      .rpc('get_space_invite_preview', { p_space_code: spaceCode })
-      .then(({ data, error: rpcErr }) => {
-        if (rpcErr) throw rpcErr;
-        setPreview(data);
-        if (data?.already_requested) setRequestSent(true);
-      })
-      .catch((err) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
+    try {
+      const { data, error: rpcErr } = await supabase.rpc('get_space_invite_preview', {
+        p_space_code: spaceCode,
+      });
+      if (rpcErr) throw rpcErr;
+      setPreview(data);
+      if (data?.already_member) {
+        navigate(`/space/${data.id}`, { replace: true });
+        return;
+      }
+      if (data?.already_requested) {
+        setRequestSent(true);
+        setRequestDeclined(false);
+      } else if (requestSent) {
+        setRequestSent(false);
+      }
+    } catch (err) {
+      if (!silent) {
         setError(err.message || 'Invalid or expired Space invitation link.');
-      })
-      .finally(() => setLoading(false));
+      }
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [spaceCode, navigate, requestSent]);
+
+  useEffect(() => {
+    loadPreview(false);
   }, [spaceCode]);
+
+  useRealtimeTables(
+    `invite-live-${preview?.id || spaceCode}-${user?.id || 'anon'}`,
+    [
+      {
+        table: 'space_members',
+        event: 'INSERT',
+        filter: user?.id ? `user_id=eq.${user.id}` : undefined,
+        onEvent: (payload) => {
+          if (payload.new?.space_id === preview?.id) {
+            toast(`Your request to join "${preview.name}" was accepted!`, 'success');
+            navigate(`/space/${preview.id}`, { replace: true });
+          }
+        },
+      },
+      {
+        table: 'notifications',
+        event: 'INSERT',
+        filter: user?.id ? `user_id=eq.${user.id}` : undefined,
+        onEvent: (payload) => {
+          if (payload.new?.type === 'space_join_declined') {
+            setRequestSent(false);
+            setRequestDeclined(true);
+            toast(payload.new?.message || `Your request to join "${preview?.name}" was declined.`, 'info');
+          } else if (payload.new?.type === 'space_join_accepted' && preview?.id) {
+            navigate(`/space/${preview.id}`, { replace: true });
+          }
+        },
+      },
+      {
+        table: 'space_join_requests',
+        event: '*',
+        filter: user?.id ? `user_id=eq.${user.id}` : undefined,
+      },
+    ],
+    () => loadPreview(true),
+    Boolean(supabase && user?.id && preview?.id)
+  );
 
   const handleJoin = async () => {
     setJoining(true);
@@ -159,23 +219,30 @@ export default function JoinSpaceInvitePage() {
               </Link>
             </div>
           ) : (
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                disabled={joining}
-                onClick={handleJoin}
-              >
-                <Check size={16} /> {joining ? 'Joining...' : 'Join Space'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => navigate('/dashboard', { replace: true })}
-              >
-                <X size={16} /> Decline
-              </button>
+            <div>
+              {requestDeclined && (
+                <div className="alert alert-error" style={{ marginBottom: 14 }}>
+                  <span>Your previous request to join this Space was declined by the owner.</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={joining}
+                  onClick={handleJoin}
+                >
+                  <Check size={16} /> {joining ? 'Joining...' : 'Join Space'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => navigate('/dashboard', { replace: true })}
+                >
+                  <X size={16} /> Decline
+                </button>
+              </div>
             </div>
           )}
         </div>

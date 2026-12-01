@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 import { getMySubjects, deleteSubject, getSubjectById, getFoldersBySubject } from '../services/subjectsService';
 import { getResourcesBySubject } from '../services/resourcesService';
 import {
@@ -50,18 +52,20 @@ export default function DashboardPage() {
   const [editingSubject, setEditingSubject] = useState(null);
   const [sharingSubject, setSharingSubject] = useState(null);
 
-  const loadWorkspace = useCallback(async () => {
+  const loadWorkspace = useCallback(async (silent = false) => {
     if (!user) return;
-    const cachedSubjs = getLocalCached(`my_subjects:${user.id}`);
-    const cachedSps = getLocalCached(`my_spaces:${user.id}`);
-    const cachedCdns = getLocalCached(`my_countdowns:${user.id}`);
-    if (cachedSubjs && cachedSps) {
-      setSubjects(cachedSubjs);
-      setSpaces(cachedSps);
-      if (cachedCdns) setExamCountdowns(cachedCdns);
-      setLoading(false);
-    } else {
-      setLoading(true);
+    if (!silent) {
+      const cachedSubjs = getLocalCached(`my_subjects:${user.id}`);
+      const cachedSps = getLocalCached(`my_spaces:${user.id}`);
+      const cachedCdns = getLocalCached(`my_countdowns:${user.id}`);
+      if (cachedSubjs && cachedSps) {
+        setSubjects(cachedSubjs);
+        setSpaces(cachedSps);
+        if (cachedCdns) setExamCountdowns(cachedCdns);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     }
     try {
       const [mySubjects, mySpaces, unreadMap, cdns] = await Promise.all([
@@ -78,15 +82,47 @@ export default function DashboardPage() {
       setSpaceUnreadMap(unreadMap);
       setExamCountdowns(cdns);
     } catch (err) {
-      toast(err.message || 'Failed to load workspace.', 'error');
+      if (!silent) toast(err.message || 'Failed to load workspace.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [user, toast]);
 
   useEffect(() => {
-    loadWorkspace();
+    loadWorkspace(false);
   }, [loadWorkspace, refreshKey]);
+
+  const silentRefreshWorkspace = useCallback(() => {
+    loadWorkspace(true);
+  }, [loadWorkspace]);
+
+  useRealtimeTables(
+    `dashboard-live-${user?.id || 'anon'}`,
+    [
+      { table: 'space_members', event: '*', filter: user?.id ? `user_id=eq.${user.id}` : undefined },
+      { table: 'spaces', event: '*' },
+      { table: 'subjects', event: '*', filter: user?.id ? `owner_id=eq.${user.id}` : undefined },
+      { table: 'space_messages', event: 'INSERT' },
+      { table: 'space_exam_countdowns', event: '*' },
+      {
+        table: 'notifications',
+        event: 'INSERT',
+        filter: user?.id ? `user_id=eq.${user.id}` : undefined,
+        onEvent: (payload) => {
+          const n = payload.new;
+          if (n?.type === 'space_join_accepted' || n?.type === 'space_added') {
+            toast(n.message || 'You joined a Space!', 'success');
+            silentRefreshWorkspace();
+          } else if (n?.type === 'space_join_declined') {
+            toast(n.message || 'Your Space join request was declined.', 'info');
+            silentRefreshWorkspace();
+          }
+        },
+      },
+    ],
+    silentRefreshWorkspace,
+    Boolean(supabase && user?.id)
+  );
 
   useEffect(() => {
     const closeMenus = () => setOpenMenuId(null);

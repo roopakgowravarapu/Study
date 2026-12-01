@@ -1906,3 +1906,49 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_dm_conversations() TO authenticated;
+
+-- ============================================================================
+-- 8. REALTIME PUBLICATION & REPLICA IDENTITY FOR LIVE UPDATES
+-- ============================================================================
+ALTER TABLE public.space_join_requests REPLICA IDENTITY FULL;
+ALTER TABLE public.space_members REPLICA IDENTITY FULL;
+ALTER TABLE public.spaces REPLICA IDENTITY FULL;
+ALTER TABLE public.notifications REPLICA IDENTITY FULL;
+ALTER TABLE public.friend_requests REPLICA IDENTITY FULL;
+ALTER TABLE public.friendships REPLICA IDENTITY FULL;
+ALTER TABLE public.subjects REPLICA IDENTITY FULL;
+ALTER TABLE public.subject_space_shares REPLICA IDENTITY FULL;
+ALTER TABLE public.folders REPLICA IDENTITY FULL;
+ALTER TABLE public.resources REPLICA IDENTITY FULL;
+ALTER TABLE public.space_common_folders REPLICA IDENTITY FULL;
+ALTER TABLE public.space_common_resources REPLICA IDENTITY FULL;
+ALTER TABLE public.space_exam_countdowns REPLICA IDENTITY FULL;
+ALTER TABLE public.space_schedules REPLICA IDENTITY FULL;
+
+DO $$
+DECLARE
+  tbl text;
+  tables text[] := ARRAY[
+    'space_join_requests',
+    'spaces',
+    'notifications',
+    'friend_requests',
+    'friendships',
+    'subjects',
+    'subject_space_shares',
+    'folders',
+    'resources',
+    'space_common_folders',
+    'space_common_resources',
+    'space_exam_countdowns',
+    'space_schedules'
+  ];
+BEGIN
+  FOREACH tbl IN ARRAY tables LOOP
+    BEGIN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    EXCEPTION
+      WHEN duplicate_object THEN NULL;
+    END;
+  END LOOP;
+END $$;

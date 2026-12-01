@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Search, UserPlus, Check, X, UserMinus, Users, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import UserProfileModal from '../components/UserProfileModal';
@@ -29,24 +31,41 @@ export default function FriendsPage() {
   const [loading, setLoading] = useState(true);
   const [profileModalUserId, setProfileModalUserId] = useState(null);
 
-  const loadFriends = useCallback(async () => {
+  const loadFriends = useCallback(async (silent = false) => {
     if (!user) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const data = await getFriendsAndRequests(user.id);
       setFriends(data.friends);
       setIncoming(data.incoming);
       setOutgoing(data.outgoing);
     } catch (err) {
-      toast(err.message || 'Failed to load friends.', 'error');
+      if (!silent) toast(err.message || 'Failed to load friends.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [user, toast]);
 
   useEffect(() => {
-    loadFriends();
+    loadFriends(false);
   }, [loadFriends]);
+
+  const silentRefreshFriends = useCallback(() => {
+    loadFriends(true);
+  }, [loadFriends]);
+
+  useRealtimeTables(
+    `friends-page-${user?.id || 'anon'}`,
+    [
+      { table: 'friend_requests', event: '*', filter: user?.id ? `receiver_id=eq.${user.id}` : undefined },
+      { table: 'friend_requests', event: '*', filter: user?.id ? `sender_id=eq.${user.id}` : undefined },
+      { table: 'friendships', event: '*', filter: user?.id ? `user_one_id=eq.${user.id}` : undefined },
+      { table: 'friendships', event: '*', filter: user?.id ? `user_two_id=eq.${user.id}` : undefined },
+      { table: 'profiles', event: 'UPDATE' },
+    ],
+    silentRefreshFriends,
+    Boolean(supabase && user?.id)
+  );
 
   // Live search recommendations as the user types
   useEffect(() => {

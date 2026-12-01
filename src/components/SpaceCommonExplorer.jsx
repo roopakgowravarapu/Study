@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 import Modal from './Modal';
 import VerifiedBadge from './VerifiedBadge';
 import GoogleClassroomImportModal from './GoogleClassroomImportModal';
@@ -77,8 +79,8 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [selectedResourceIds, setSelectedResourceIds] = useState(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  const loadCommon = useCallback(async () => {
-    setLoading(true);
+  const loadCommon = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [flds, ress] = await Promise.all([
         getSpaceCommonFolders(spaceId),
@@ -87,17 +89,31 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
       setFolders(flds);
       setResources(ress);
     } catch (err) {
-      toast(err.message || 'Failed to load common resources.', 'error');
+      if (!silent) toast(err.message || 'Failed to load common resources.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [spaceId, toast]);
 
   useEffect(() => {
-    loadCommon();
+    loadCommon(false);
     setCurrentFolderId(null);
     setSelectedResourceIds(new Set());
   }, [loadCommon]);
+
+  const silentRefreshCommon = useCallback(() => {
+    loadCommon(true);
+  }, [loadCommon]);
+
+  useRealtimeTables(
+    `space-common-${spaceId}`,
+    [
+      { table: 'space_common_folders', event: '*', filter: `space_id=eq.${spaceId}` },
+      { table: 'space_common_resources', event: '*', filter: `space_id=eq.${spaceId}` },
+    ],
+    silentRefreshCommon,
+    Boolean(supabase && spaceId)
+  );
 
   useEffect(() => {
     setSelectedResourceIds(new Set());

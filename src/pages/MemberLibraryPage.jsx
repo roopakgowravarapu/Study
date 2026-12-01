@@ -7,6 +7,7 @@ import { getBannerUrl } from '../utils/banners';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
+import { useRealtimeTables } from '../utils/realtime';
 
 export default function MemberLibraryPage() {
   const { spaceId, memberId } = useParams();
@@ -20,9 +21,11 @@ export default function MemberLibraryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadLibrary = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadLibrary = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [sp, profRes, sharedSubjects] = await Promise.all([
         getSpaceDetails(spaceId),
@@ -34,15 +37,30 @@ export default function MemberLibraryPage() {
       setMemberProfile(profRes.data);
       setSubjects(sharedSubjects);
     } catch (err) {
-      setError(err.message || 'Could not load member resource library.');
+      if (!silent) setError(err.message || 'Could not load member resource library.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [spaceId, memberId]);
 
   useEffect(() => {
-    loadLibrary();
+    loadLibrary(false);
   }, [loadLibrary]);
+
+  const silentRefreshLibrary = useCallback(() => {
+    loadLibrary(true);
+  }, [loadLibrary]);
+
+  useRealtimeTables(
+    `member-lib-${spaceId}-${memberId}`,
+    [
+      { table: 'subject_space_shares', event: '*', filter: `space_id=eq.${spaceId}` },
+      { table: 'subjects', event: '*', filter: `owner_id=eq.${memberId}` },
+      { table: 'profiles', event: 'UPDATE', filter: `id=eq.${memberId}` },
+    ],
+    silentRefreshLibrary,
+    Boolean(supabase && spaceId && memberId)
+  );
 
   const filtered = subjects.filter((s) =>
     s.name.toLowerCase().includes(searchQuery.trim().toLowerCase())

@@ -56,6 +56,7 @@ import {
 } from '../utils/formatters';
 import { getBannerUrl } from '../utils/banners';
 import { getCached } from '../utils/cache';
+import { useRealtimeTables } from '../utils/realtime';
 
 export default function SubjectExplorer({ subjectId, spaceContext = null, memberContext = null }) {
   const { user } = useAuth();
@@ -158,6 +159,34 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
     setCurrentFolderId(null);
     setSelectedResourceIds(new Set());
   }, [loadData]);
+
+  const silentRefreshSubject = useCallback(async () => {
+    if (!subjectId) return;
+    try {
+      const [subj, flds, ress] = await Promise.all([
+        getSubjectById(subjectId),
+        getFoldersBySubject(subjectId),
+        getResourcesBySubject(subjectId),
+      ]);
+      setSubject(subj);
+      setFolders(flds);
+      setResources(ress);
+    } catch {
+      // Ignore transient background refresh errors
+    }
+  }, [subjectId]);
+
+  useRealtimeTables(
+    `subject-live-${subjectId}`,
+    [
+      { table: 'subjects', event: '*', filter: `id=eq.${subjectId}` },
+      { table: 'folders', event: '*', filter: `subject_id=eq.${subjectId}` },
+      { table: 'resources', event: '*', filter: `subject_id=eq.${subjectId}` },
+      { table: 'subject_space_shares', event: '*', filter: `subject_id=eq.${subjectId}` },
+    ],
+    silentRefreshSubject,
+    Boolean(supabase && subjectId)
+  );
 
   useEffect(() => {
     setSelectedResourceIds(new Set());

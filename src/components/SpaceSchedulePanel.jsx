@@ -10,6 +10,8 @@ import {
   deleteSpaceSchedule,
 } from '../services/spacesService';
 import { isHostUser } from '../services/hostService';
+import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 
 export default function SpaceSchedulePanel({ spaceId, isSpaceOwner }) {
   const { user } = useAuth();
@@ -27,21 +29,32 @@ export default function SpaceSchedulePanel({ spaceId, isSpaceOwner }) {
 
   const isHost = isHostUser(user);
 
-  const loadSchedules = useCallback(async () => {
-    setLoading(true);
+  const loadSchedules = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await getSpaceSchedules(spaceId);
       setSchedules(data);
     } catch (err) {
-      toast(err.message || 'Failed to load schedules.', 'error');
+      if (!silent) toast(err.message || 'Failed to load schedules.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [spaceId, toast]);
 
   useEffect(() => {
-    loadSchedules();
+    loadSchedules(false);
   }, [loadSchedules]);
+
+  const silentRefreshSchedules = useCallback(() => {
+    loadSchedules(true);
+  }, [loadSchedules]);
+
+  useRealtimeTables(
+    `space-schedules-${spaceId}`,
+    [{ table: 'space_schedules', event: '*', filter: `space_id=eq.${spaceId}` }],
+    silentRefreshSchedules,
+    Boolean(supabase && spaceId)
+  );
 
   const handleAdd = async (e) => {
     e.preventDefault();

@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../supabase/client';
+import { useRealtimeTables } from '../utils/realtime';
 import {
   getNotifications,
   markNotificationRead,
@@ -18,9 +20,9 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (silent = false) => {
     if (!user) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const data = await getNotifications(user.id);
       setNotifications(data);
@@ -29,15 +31,26 @@ export default function NotificationsPage() {
         markAllNotificationsRead(user.id).catch(() => {});
       }
     } catch (err) {
-      toast(err.message || 'Failed to load notifications.', 'error');
+      if (!silent) toast(err.message || 'Failed to load notifications.', 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [user, toast]);
 
   useEffect(() => {
-    loadNotifications();
+    loadNotifications(false);
   }, [loadNotifications]);
+
+  const silentRefreshNotifications = useCallback(() => {
+    loadNotifications(true);
+  }, [loadNotifications]);
+
+  useRealtimeTables(
+    `notifications-page-${user?.id || 'anon'}`,
+    [{ table: 'notifications', event: '*', filter: user?.id ? `user_id=eq.${user.id}` : undefined }],
+    silentRefreshNotifications,
+    Boolean(supabase && user?.id)
+  );
 
   const handleOpen = async (n) => {
     if (!n.is_read) {
