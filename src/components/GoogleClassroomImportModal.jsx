@@ -16,6 +16,13 @@ import Modal from './Modal';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { uploadFileResource, addLinkResource } from '../services/resourcesService';
+import {
+  refreshClassroomSessionViaBackend,
+  exchangeClassroomCodeViaBackend,
+  setStoredClassroomToken,
+  clearStoredClassroomToken,
+} from '../utils/classroomSession';
+import { supabase } from '../supabase/client';
 
 const MAX_SELECTED_COURSES = 5;
 const SCOPE_VERSION = 'v2-announcements';
@@ -162,6 +169,11 @@ export default function GoogleClassroomImportModal({
   const [error, setError] = useState('');
 
   const requestSilentRefresh = async () => {
+    const backendToken = await refreshClassroomSessionViaBackend(true);
+    if (backendToken) {
+      setAccessToken(backendToken);
+      return backendToken;
+    }
     const cleanId = clientId.trim();
     if (!cleanId) return null;
     try {
@@ -175,12 +187,10 @@ export default function GoogleClassroomImportModal({
               resolve(null);
               return;
             }
-            localStorage.setItem(TOKEN_KEY, resp.access_token);
             localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
-            localStorage.setItem(CONNECTED_FLAG_KEY, 'true');
-            localStorage.setItem(
-              TOKEN_EXP_KEY,
-              String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
+            setStoredClassroomToken(
+              resp.access_token,
+              Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000
             );
             setAccessToken(resp.access_token);
             resolve(resp.access_token);
@@ -251,9 +261,8 @@ export default function GoogleClassroomImportModal({
   }, [isOpen, accessToken, courses.length]);
 
   const handleSwitchAccount = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(TOKEN_EXP_KEY);
-    localStorage.removeItem(CONNECTED_FLAG_KEY);
+    clearStoredClassroomToken();
+    supabase?.functions?.invoke('google-classroom-oauth', { body: { action: 'disconnect' } }).catch(() => {});
     if (window.google?.accounts?.oauth2 && accessToken) {
       try {
         window.google.accounts.oauth2.revoke(accessToken, () => {});
@@ -270,6 +279,16 @@ export default function GoogleClassroomImportModal({
     setError('');
   };
 
+  const loadCoursesWithToken = async (token) => {
+    const res = await fetch(
+      'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50',
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || 'Could not load Google Classroom courses.');
+    setCourses(data.courses || []);
+  };
+
   const handleConnectGoogle = async (forceSelectAccount = false) => {
     const cleanId = clientId.trim();
     if (!cleanId) {
@@ -282,41 +301,67 @@ export default function GoogleClassroomImportModal({
 
     try {
       await loadGisScript();
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: cleanId,
-        scope: GOOGLE_SCOPES,
-        callback: async (resp) => {
-          if (resp.error) {
-            setError(resp.error_description || resp.error);
-            setLoading(false);
-            return;
-          }
-          setAccessToken(resp.access_token);
-          localStorage.setItem(TOKEN_KEY, resp.access_token);
-          localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
-          localStorage.setItem(CONNECTED_FLAG_KEY, 'true');
-          localStorage.setItem(
-            TOKEN_EXP_KEY,
-            String(Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000)
-          );
-          try {
-            const res = await fetch(
-              'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=50',
-              { headers: { Authorization: `Bearer ${resp.access_token}` } }
+
+      const startImplicitFallback = () => {
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: cleanId,
+          scope: GOOGLE_SCOPES,
+          callback: async (resp) => {
+            if (resp.error) {
+              setError(resp.error_description || resp.error);
+              setLoading(false);
+              return;
+            }
+            setAccessToken(resp.access_token);
+            localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
+            setStoredClassroomToken(
+              resp.access_token,
+              Date.now() + (Number(resp.expires_in || 3500) - 120) * 1000
             );
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error?.message || 'Could not load Google Classroom courses.');
-            setCourses(data.courses || []);
-          } catch (err) {
-            setError(err.message);
-          } finally {
-            setLoading(false);
-          }
-        },
-      });
-      tokenClient.requestAccessToken({
-        prompt: forceSelectAccount ? 'select_account consent' : 'select_account',
-      });
+            try {
+              await loadCoursesWithToken(resp.access_token);
+            } catch (err) {
+              setError(err.message);
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+        tokenClient.requestAccessToken({
+          prompt: forceSelectAccount ? 'select_account consent' : 'select_account',
+        });
+      };
+
+      // Prefer Authorization Code Flow (access_type: 'offline' + prompt: 'consent') via Supabase Edge Function
+      if (window.google.accounts.oauth2.initCodeClient) {
+        const codeClient = window.google.accounts.oauth2.initCodeClient({
+          client_id: cleanId,
+          scope: GOOGLE_SCOPES,
+          ux_mode: 'popup',
+          access_type: 'offline',
+          prompt: 'consent',
+          callback: async (resp) => {
+            if (resp.error || !resp.code) {
+              setError(resp.error_description || resp.error || 'Google sign-in cancelled.');
+              setLoading(false);
+              return;
+            }
+            try {
+              const exchanged = await exchangeClassroomCodeViaBackend(resp.code);
+              localStorage.setItem(SCOPE_VER_KEY, SCOPE_VERSION);
+              setAccessToken(exchanged.access_token);
+              await loadCoursesWithToken(exchanged.access_token);
+              setLoading(false);
+            } catch {
+              // Edge function not deployed yet: fall back seamlessly to GIS token client
+              startImplicitFallback();
+            }
+          },
+        });
+        codeClient.requestCode();
+      } else {
+        startImplicitFallback();
+      }
     } catch (err) {
       setError(err.message || 'Could not initialize Google Sign-In.');
       setLoading(false);

@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { getLocalCached, setLocalCached } from '../utils/cache';
+import {
+  isClassroomTokenExpiringSoon,
+  refreshClassroomSessionViaBackend,
+} from '../utils/classroomSession';
 
 const AuthContext = createContext(null);
 
@@ -139,6 +143,23 @@ export function AuthProvider({ children }) {
       supabase.removeChannel(channel);
     };
   }, [user?.id, applyTheme]);
+
+  // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    if (localStorage.getItem('studyspace_google_was_connected') === 'true' && isClassroomTokenExpiringSoon()) {
+      refreshClassroomSessionViaBackend(false);
+    }
+    const timer = setInterval(() => {
+      if (
+        localStorage.getItem('studyspace_google_was_connected') === 'true' &&
+        isClassroomTokenExpiringSoon()
+      ) {
+        refreshClassroomSessionViaBackend(true);
+      }
+    }, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [user?.id]);
 
   const signUp = async ({ email, username, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');

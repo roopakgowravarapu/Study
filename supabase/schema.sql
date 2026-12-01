@@ -229,6 +229,23 @@ CREATE POLICY "Blockers can reopen chats"
 
 GRANT ALL PRIVILEGES ON TABLE public.direct_chat_blocks TO authenticated;
 
+-- Persistent Google Classroom OAuth Tokens (refresh_token stored server-side)
+CREATE TABLE IF NOT EXISTS public.user_google_tokens (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  refresh_token text,
+  access_token text,
+  expires_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.user_google_tokens ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can manage own google tokens"
+  ON public.user_google_tokens FOR ALL TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+GRANT ALL PRIVILEGES ON TABLE public.user_google_tokens TO authenticated;
+
 -- Semester Exam Countdowns inside Spaces (optionally shown on Dashboard too)
 CREATE TABLE IF NOT EXISTS public.space_exam_countdowns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

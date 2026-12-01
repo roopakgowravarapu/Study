@@ -1,0 +1,213 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const googleClientId = Deno.env.get('GOOGLE_CLIENT_ID')!;
+    const googleClientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET')!;
+
+    if (!googleClientId || !googleClientSecret) {
+      return new Response(
+        JSON.stringify({ error: 'Server missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Missing Authorization header' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const {
+      data: { user },
+      error: userErr,
+    } = await userClient.auth.getUser();
+
+    if (userErr || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const body = await req.json();
+    const { action, code, redirect_uri } = body;
+
+    if (action === 'disconnect') {
+      await admin.from('user_google_tokens').delete().eq('user_id', user.id);
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (action === 'exchange') {
+      if (!code) {
+        return new Response(JSON.stringify({ error: 'Missing authorization code' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: googleClientId,
+          client_secret: googleClientSecret,
+          redirect_uri: redirect_uri || 'postmessage',
+          grant_type: 'authorization_code',
+        }),
+      });
+
+      const tokenJson = await tokenRes.json();
+      if (!tokenRes.ok) {
+        return new Response(
+          JSON.stringify({ error: tokenJson.error_description || tokenJson.error || 'Exchange failed' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const expiresAt = new Date(Date.now() + Number(tokenJson.expires_in || 3600) * 1000).toISOString();
+
+      const { data: existing } = await admin
+        .from('user_google_tokens')
+        .select('refresh_token')
+        .eq('user_id', user.id)
+        .single();
+
+      const refreshTokenToStore = tokenJson.refresh_token || existing?.refresh_token || null;
+
+      await admin.from('user_google_tokens').upsert(
+        {
+          user_id: user.id,
+          access_token: tokenJson.access_token,
+          refresh_token: refreshTokenToStore,
+          expires_at: expiresAt,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+
+      return new Response(
+        JSON.stringify({
+          access_token: tokenJson.access_token,
+          expires_at: expiresAt,
+          has_refresh_token: Boolean(refreshTokenToStore),
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (action === 'refresh' || action === 'session') {
+      const { data: row } = await admin
+        .from('user_google_tokens')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+
+      if (!row || !row.refresh_token) {
+        return new Response(JSON.stringify({ connected: false }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const expMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
+      const needsRefresh = action === 'refresh' || expMs - Date.now() < 5 * 60 * 1000;
+
+      if (!needsRefresh && row.access_token) {
+        return new Response(
+          JSON.stringify({
+            connected: true,
+            access_token: row.access_token,
+            expires_at: row.expires_at,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const refreshRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: googleClientId,
+          client_secret: googleClientSecret,
+          refresh_token: row.refresh_token,
+          grant_type: 'refresh_token',
+        }),
+      });
+
+      const refreshJson = await refreshRes.json();
+      if (!refreshRes.ok) {
+        // Only clear stored refresh token if Google explicitly says invalid_grant
+        if (refreshJson.error === 'invalid_grant') {
+          await admin.from('user_google_tokens').delete().eq('user_id', user.id);
+          return new Response(JSON.stringify({ connected: false, error: 'invalid_grant' }), {
+            status: 401,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        // Transient error: keep stored token and return existing if still usable
+        return new Response(
+          JSON.stringify({
+            connected: true,
+            access_token: row.access_token,
+            expires_at: row.expires_at,
+            transient_error: true,
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const newExpiresAt = new Date(
+        Date.now() + Number(refreshJson.expires_in || 3600) * 1000
+      ).toISOString();
+
+      await admin
+        .from('user_google_tokens')
+        .update({
+          access_token: refreshJson.access_token,
+          expires_at: newExpiresAt,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', user.id);
+
+      return new Response(
+        JSON.stringify({
+          connected: true,
+          access_token: refreshJson.access_token,
+          expires_at: newExpiresAt,
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return new Response(JSON.stringify({ error: 'Invalid action' }), {
+      status: 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err.message || 'Server error' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+});
