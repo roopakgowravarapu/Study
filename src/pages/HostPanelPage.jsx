@@ -351,6 +351,72 @@ export default function HostPanelPage() {
         </div>
       </div>
 
+      {onlineCount > 0 && (
+        <div
+          className="surface-card"
+          style={{
+            padding: '14px 18px',
+            marginBottom: 18,
+            borderColor: 'rgba(22, 163, 74, 0.35)',
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, color: '#15803d' }}>
+            Live Active Users ({onlineCount})
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            {onlineUserIds.map((uid) => {
+              const u = (data.users || []).find((item) => item.id === uid);
+              const act = onlineUsersMap?.[uid] || {};
+              const pct = act.scroll_pct ?? 0;
+              return (
+                <div
+                  key={uid}
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--bg-app)',
+                    minWidth: 210,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 600 }}>
+                    {u ? `${u.nickname} (@${u.username})` : uid}
+                  </div>
+                  <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
+                    On <strong>{act.page_label || 'StudySpace'}</strong>{' '}
+                    {act.path && <span style={{ color: 'var(--text-muted)' }}>({act.path})</span>}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                    <div
+                      style={{
+                        flex: 1,
+                        height: 6,
+                        borderRadius: 999,
+                        backgroundColor: 'var(--border)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          backgroundColor: '#16a34a',
+                          transition: 'width 0.2s ease',
+                        }}
+                      />
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                      {pct}%
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
         <button
           type="button"
