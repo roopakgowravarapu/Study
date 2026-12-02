@@ -11,6 +11,7 @@ import {
   Search,
   ExternalLink,
   BadgeCheck,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +28,8 @@ import {
   hostDeleteSpace,
   hostSetUserVerified,
   hostSetSpaceMemberVerified,
+  getMaintenanceMode,
+  hostSetMaintenanceMode,
 } from '../services/hostService';
 import { formatDate } from '../utils/formatters';
 
@@ -43,6 +46,8 @@ export default function HostPanelPage() {
   const [newNickname, setNewNickname] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [saving, setSaving] = useState(false);
+  const [maintenanceOn, setMaintenanceOn] = useState(false);
+  const [togglingMaintenance, setTogglingMaintenance] = useState(false);
 
   const isHost = isHostUser(user);
 
@@ -50,8 +55,12 @@ export default function HostPanelPage() {
     if (!isHost) return;
     setLoading(true);
     try {
-      const res = await getHostDashboardData();
+      const [res, maint] = await Promise.all([
+        getHostDashboardData(),
+        getMaintenanceMode().catch(() => ({ enabled: false })),
+      ]);
       setData(res || { users: [], spaces: [], blocked: [] });
+      setMaintenanceOn(Boolean(maint?.enabled));
     } catch (err) {
       toast(err.message || 'Failed to load Host data.', 'error');
     } finally {
@@ -76,6 +85,25 @@ export default function HostPanelPage() {
       </div>
     );
   }
+
+  const handleToggleMaintenance = async () => {
+    const next = !maintenanceOn;
+    setTogglingMaintenance(true);
+    try {
+      await hostSetMaintenanceMode(next);
+      setMaintenanceOn(next);
+      toast(
+        next
+          ? 'Maintenance Mode enabled. Users now see "Server is Under Maintenance".'
+          : 'Maintenance Mode disabled. Site is live for everyone.',
+        next ? 'info' : 'success'
+      );
+    } catch (err) {
+      toast(err.message || 'Could not update maintenance mode.', 'error');
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
 
   const handleRenameSubmit = async (e) => {
     e.preventDefault();
@@ -218,25 +246,41 @@ export default function HostPanelPage() {
           </p>
         </div>
 
-        <div style={{ position: 'relative', width: 280, maxWidth: '100%' }}>
-          <Search
-            size={15}
-            style={{
-              position: 'absolute',
-              left: 11,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-            }}
-          />
-          <input
-            type="search"
-            className="form-input"
-            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
-            placeholder="Filter users or Spaces..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${maintenanceOn ? 'btn-danger' : 'btn-secondary'}`}
+            onClick={handleToggleMaintenance}
+            disabled={togglingMaintenance}
+          >
+            <Wrench size={14} />
+            {togglingMaintenance
+              ? 'Updating...'
+              : maintenanceOn
+              ? 'Maintenance Mode: ON (Click to Turn Off)'
+              : 'Maintenance Mode: OFF'}
+          </button>
+
+          <div style={{ position: 'relative', width: 260, maxWidth: '100%' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                left: 11,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+              }}
+            />
+            <input
+              type="search"
+              className="form-input"
+              style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
+              placeholder="Filter users or Spaces..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 

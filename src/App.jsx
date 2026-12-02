@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'r
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import MaintenanceGate from './components/MaintenanceGate';
 import AppLayout from './layouts/AppLayout';
 
 import LoginPage from './pages/LoginPage';
@@ -52,7 +53,8 @@ export default function App() {
       <ToastProvider>
         <HashRouter>
           <PasswordRecoveryRedirect />
-          <Suspense fallback={<PageFallback />}>
+          <MaintenanceGate>
+            <Suspense fallback={<PageFallback />}>
             <Routes>
               {/* Public Auth Routes */}
               <Route path="/login" element={<LoginPage />} />
@@ -90,6 +92,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </Suspense>
+          </MaintenanceGate>
         </HashRouter>
       </ToastProvider>
     </AuthProvider>

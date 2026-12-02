@@ -1972,3 +1972,59 @@ BEGIN
     END;
   END LOOP;
 END $$;
+
+-- ============================================================================
+-- 9. SITE SETTINGS / MAINTENANCE MODE
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  key text PRIMARY KEY,
+  value jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can read site settings" ON public.site_settings;
+CREATE POLICY "Anyone can read site settings"
+  ON public.site_settings FOR SELECT TO anon, authenticated
+  USING (true);
+
+GRANT SELECT ON TABLE public.site_settings TO anon, authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.site_settings TO authenticated, service_role;
+
+ALTER TABLE public.site_settings REPLICA IDENTITY FULL;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.host_set_maintenance_mode(p_enabled boolean, p_message text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_val jsonb;
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Only the Host can toggle maintenance mode.';
+  END IF;
+
+  v_val := jsonb_build_object(
+    'enabled', coalesce(p_enabled, false),
+    'message', coalesce(nullif(trim(p_message), ''), 'The server is currently under maintenance. Please check back shortly.')
+  );
+
+  INSERT INTO public.site_settings (key, value, updated_at)
+  VALUES ('maintenance_mode', v_val, now())
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
+
+  RETURN v_val;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.host_set_maintenance_mode(boolean, text) TO authenticated;

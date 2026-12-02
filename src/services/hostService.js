@@ -67,3 +67,28 @@ export async function hostSetSpaceMemberVerified(spaceId, userId, verified) {
   });
   if (error) throw error;
 }
+
+export async function getMaintenanceMode() {
+  if (!supabase) return { enabled: false, message: '' };
+  const { data, error } = await supabase
+    .from('site_settings')
+    .select('value')
+    .eq('key', 'maintenance_mode')
+    .maybeSingle();
+  if (error || !data?.value) return { enabled: false, message: '' };
+  return {
+    enabled: Boolean(data.value.enabled),
+    message:
+      data.value.message ||
+      'The server is currently under maintenance. Please check back shortly.',
+  };
+}
+
+export async function hostSetMaintenanceMode(enabled, message) {
+  const { data, error } = await supabase.rpc('host_set_maintenance_mode', {
+    p_enabled: Boolean(enabled),
+    p_message: message || null,
+  });
+  if (error) throw error;
+  return data;
+}
