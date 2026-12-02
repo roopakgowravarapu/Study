@@ -119,7 +119,8 @@ Deno.serve(async (req) => {
         );
       }
 
-      const expiresAt = new Date(Date.now() + Number(tokenJson.expires_in || 3600) * 1000).toISOString();
+      const expiresAtMs = Date.now() + Number(tokenJson.expires_in || 3600) * 1000;
+      const expiresAt = new Date(expiresAtMs).toISOString();
 
       const { data: existing } = await admin
         .from('user_google_tokens')
@@ -137,14 +138,19 @@ Deno.serve(async (req) => {
         updated_at: new Date().toISOString(),
       };
 
-      let { error: upsertErr } = await admin
-        .from('user_google_tokens')
-        .upsert(payload, { onConflict: 'user_id' });
+      const saveTokenRow = async (client: ReturnType<typeof createClient>, rowData: typeof payload) => {
+        let res = await client.from('user_google_tokens').upsert(rowData, { onConflict: 'user_id' });
+        if (res.error && String(res.error.message || '').includes('bigint')) {
+          res = await client
+            .from('user_google_tokens')
+            .upsert({ ...rowData, expires_at: expiresAtMs }, { onConflict: 'user_id' });
+        }
+        return res;
+      };
 
+      let { error: upsertErr } = await saveTokenRow(admin, payload);
       if (upsertErr) {
-        const retry = await userClient
-          .from('user_google_tokens')
-          .upsert(payload, { onConflict: 'user_id' });
+        const retry = await saveTokenRow(userClient, payload);
         upsertErr = retry.error;
       }
 
@@ -195,7 +201,14 @@ Deno.serve(async (req) => {
         });
       }
 
-      const expMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
+      const parseExpMs = (val: unknown) => {
+        if (!val) return 0;
+        if (typeof val === 'number') return val;
+        const str = String(val);
+        return /^\d+$/.test(str) ? Number(str) : new Date(str).getTime();
+      };
+      const expMs = parseExpMs(row.expires_at);
+      const normalizedExpiresAt = expMs ? new Date(expMs).toISOString() : row.expires_at;
       const needsRefresh = action === 'refresh' || expMs - Date.now() < 5 * 60 * 1000;
 
       if (!needsRefresh && row.access_token) {
@@ -203,7 +216,7 @@ Deno.serve(async (req) => {
           JSON.stringify({
             connected: true,
             access_token: row.access_token,
-            expires_at: row.expires_at,
+            expires_at: normalizedExpiresAt,
           }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
@@ -242,9 +255,8 @@ Deno.serve(async (req) => {
         );
       }
 
-      const newExpiresAt = new Date(
-        Date.now() + Number(refreshJson.expires_in || 3600) * 1000
-      ).toISOString();
+      const newExpiresAtMs = Date.now() + Number(refreshJson.expires_in || 3600) * 1000;
+      const newExpiresAt = new Date(newExpiresAtMs).toISOString();
 
       const updatePayload = {
         access_token: refreshJson.access_token,
@@ -252,15 +264,19 @@ Deno.serve(async (req) => {
         expires_at: newExpiresAt,
         updated_at: new Date().toISOString(),
       };
-      const { error: updErr } = await admin
-        .from('user_google_tokens')
-        .update(updatePayload)
-        .eq('user_id', user.id);
+      const updateTokenRow = async (client: ReturnType<typeof createClient>) => {
+        let res = await client.from('user_google_tokens').update(updatePayload).eq('user_id', user.id);
+        if (res.error && String(res.error.message || '').includes('bigint')) {
+          res = await client
+            .from('user_google_tokens')
+            .update({ ...updatePayload, expires_at: newExpiresAtMs })
+            .eq('user_id', user.id);
+        }
+        return res;
+      };
+      const { error: updErr } = await updateTokenRow(admin);
       if (updErr) {
-        await userClient
-          .from('user_google_tokens')
-          .update(updatePayload)
-          .eq('user_id', user.id);
+        await updateTokenRow(userClient);
       }
 
       return new Response(
