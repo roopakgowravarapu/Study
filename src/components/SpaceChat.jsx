@@ -224,8 +224,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
                       {isMine ? `${senderName} (You)` : senderName}
                     </span>
                     <VerifiedBadge
-                      isOwner={msg.sender?.is_platform_owner}
-                      globalVerified={msg.sender?.is_verified}
+                      profile={msg.sender}
                       spaceVerified={spaceVerifiedIds.has(msg.sender_id)}
                       size={13}
                     />

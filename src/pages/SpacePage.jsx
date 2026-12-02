@@ -528,7 +528,7 @@ export default function SpacePage() {
                   <div>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <span>{req.requester?.nickname || req.requester?.username}</span>
-                      <VerifiedBadge globalVerified={req.requester?.is_verified} size={14} />
+                      <VerifiedBadge profile={req.requester} size={14} />
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       @{req.requester?.username}
@@ -685,8 +685,7 @@ export default function SpacePage() {
                       >
                         <span>{displayName}</span>
                         <VerifiedBadge
-                          isOwner={prof.is_platform_owner}
-                          globalVerified={prof.is_verified}
+                          profile={prof}
                           spaceVerified={m.is_verified}
                         />
                         {isMe && (
@@ -953,7 +952,7 @@ export default function SpacePage() {
                     <div>
                       <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <span>{f.nickname}</span>
-                        <VerifiedBadge globalVerified={f.is_verified} size={14} />
+                        <VerifiedBadge profile={f} size={14} />
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{f.username}</div>
                     </div>

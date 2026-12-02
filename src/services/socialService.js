@@ -6,7 +6,7 @@ export async function searchUsersByUsername(query, currentUserId) {
 
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, username, nickname, avatar_url, is_verified, is_platform_owner, created_at')
+    .select('id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner, created_at')
     .or(`username.ilike.%${q}%,nickname.ilike.%${q}%`)
     .neq('id', currentUserId)
     .limit(20);
@@ -23,8 +23,8 @@ export async function getFriendsAndRequests(userId) {
         `
         id,
         created_at,
-        user_one:profiles!friendships_user_one_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner),
-        user_two:profiles!friendships_user_two_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+        user_one:profiles!friendships_user_one_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner),
+        user_two:profiles!friendships_user_two_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
       `
       )
       .or(`user_one_id.eq.${userId},user_two_id.eq.${userId}`),
@@ -72,9 +72,6 @@ export async function sendFriendRequest({ senderId, receiverId, senderNickname }
 
   if (error) {
     if (error.code === '23505') throw new Error('A friend request already exists.');
-    if (error.code === '42501') {
-      throw new Error('Only verified users can add the official StudySpace account as a friend.');
-    }
     throw error;
   }
 

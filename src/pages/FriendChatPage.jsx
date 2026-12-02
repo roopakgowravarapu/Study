@@ -485,11 +485,7 @@ export default function FriendChatPage() {
                   <div>
                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <span>{selectedUser.nickname}</span>
-                      <VerifiedBadge
-                        isOwner={selectedUser.is_platform_owner}
-                        globalVerified={selectedUser.is_verified}
-                        size={14}
-                      />
+                      <VerifiedBadge profile={selectedUser} size={14} />
                     </div>
                     <div style={{ fontSize: 12, color: otherTyping ? 'var(--accent)' : 'var(--text-muted)', fontWeight: otherTyping ? 600 : 400 }}>
                       {otherTyping
@@ -558,7 +554,7 @@ export default function FriendChatPage() {
                                 {isMine ? 'You' : selectedUser.nickname}
                               </span>
                               {!isMine && (
-                                <VerifiedBadge globalVerified={selectedUser.is_verified} size={13} />
+                                <VerifiedBadge profile={selectedUser} size={13} />
                               )}
                             </div>
                             {isGifMessage(msg.content) ? (

@@ -184,7 +184,7 @@ export default function SpaceSchedulePanel({ spaceId, isSpaceOwner }) {
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       Added by <strong>{item.creator?.nickname || item.creator?.username}</strong>
-                      <VerifiedBadge globalVerified={item.creator?.is_verified} size={13} />
+                      <VerifiedBadge profile={item.creator} size={13} />
                     </span>
 
                     {item.resource_url && (

@@ -11,7 +11,7 @@ export async function getMySpaces(userId) {
       joined_at,
       space:spaces(
         *,
-        owner:profiles!spaces_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+        owner:profiles!spaces_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
       )
     `
     )
@@ -71,7 +71,7 @@ export async function getSpaceJoinRequests(spaceId) {
       user_id,
       status,
       created_at,
-      requester:profiles!space_join_requests_user_id_fkey(id, username, nickname, avatar_url, is_verified)
+      requester:profiles!space_join_requests_user_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by)
     `
     )
     .eq('space_id', spaceId)
@@ -134,7 +134,7 @@ export async function getSpaceMembers(spaceId) {
       chat_muted,
       joined_at,
       user_id,
-      profile:profiles!space_members_user_id_fkey(id, username, nickname, avatar_url, bio, is_verified, is_platform_owner)
+      profile:profiles!space_members_user_id_fkey(id, username, nickname, avatar_url, bio, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .eq('space_id', spaceId)
@@ -338,7 +338,7 @@ export async function getSpaceCommonResources(spaceId) {
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .eq('space_id', spaceId)
@@ -383,7 +383,7 @@ export async function uploadSpaceCommonFile({ file, userId, spaceId, folderId })
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .single();
@@ -418,7 +418,7 @@ export async function addSpaceCommonLink({ title, url, userId, spaceId, folderId
     .select(
       `
       *,
-      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      uploader:profiles!space_common_resources_uploaded_by_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .single();
@@ -483,7 +483,7 @@ export async function getSpaceMessages(spaceId) {
     .select(
       `
       *,
-      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .eq('space_id', spaceId)
@@ -505,7 +505,7 @@ export async function sendSpaceMessage({ spaceId, senderId, content }) {
     .select(
       `
       *,
-      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      sender:profiles!space_messages_sender_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .single();
@@ -578,7 +578,7 @@ export async function getSpaceSchedules(spaceId) {
     .select(
       `
       *,
-      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified)
+      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by)
     `
     )
     .eq('space_id', spaceId)
@@ -614,7 +614,7 @@ export async function createSpaceSchedule({
     .select(
       `
       *,
-      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified)
+      creator:profiles!space_schedules_created_by_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by)
     `
     )
     .single();

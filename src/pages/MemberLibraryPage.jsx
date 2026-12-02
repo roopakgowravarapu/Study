@@ -116,7 +116,7 @@ export default function MemberLibraryPage() {
           <div>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span>{memberProfile.nickname}&apos;s Resources</span>
-              <VerifiedBadge globalVerified={memberProfile.is_verified} size={18} />
+              <VerifiedBadge profile={memberProfile} size={18} />
             </h1>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               @{memberProfile.username} • Shared in <strong>{space.name}</strong>

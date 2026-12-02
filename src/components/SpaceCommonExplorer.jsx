@@ -676,11 +676,7 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
                     <td style={{ color: 'var(--text-secondary)' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         {res.uploader?.nickname || res.uploader?.username || 'Member'}
-                        <VerifiedBadge
-                          isOwner={res.uploader?.is_platform_owner}
-                          globalVerified={res.uploader?.is_verified}
-                          size={13}
-                        />
+                        <VerifiedBadge profile={res.uploader} size={13} />
                       </span>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{formatDate(res.created_at)}</td>

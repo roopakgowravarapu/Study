@@ -311,8 +311,8 @@ export default function AppLayout() {
               <Users size={13} />
               <span>@{profile?.username || 'student'}</span>
               <VerifiedBadge
+                profile={profile}
                 isOwner={profile?.is_platform_owner || isHostUser(user)}
-                globalVerified={profile?.is_verified}
                 size={13}
               />
             </div>

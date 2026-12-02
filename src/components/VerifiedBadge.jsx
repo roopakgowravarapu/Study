@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { BookOpen, Shield, X } from 'lucide-react';
 
 export default function VerifiedBadge({
+  profile = null,
   isOwner = false,
   isOfficial = false,
   isGoldVerified = false,
@@ -15,11 +16,18 @@ export default function VerifiedBadge({
 }) {
   const [infoOpen, setInfoOpen] = useState(false);
 
-  const normalizedUser = String(username || '').trim().toLowerCase();
+  const effOwner = Boolean(isOwner || profile?.is_platform_owner);
+  const effGold = Boolean(isGoldVerified || profile?.is_gold_verified);
+  const effGlobal = Boolean(globalVerified || profile?.is_verified);
+  const effUsername = username || profile?.username || '';
+  const effNote = verifiedNote || profile?.verified_note || '';
+  const effAffiliatedBy = (affiliatedBy && affiliatedBy !== 'StudySpace' ? affiliatedBy : profile?.affiliated_by || affiliatedBy) || 'StudySpace';
+
+  const normalizedUser = String(effUsername).trim().toLowerCase();
   const isOfficialAccount =
-    Boolean(isOwner) ||
+    effOwner ||
     Boolean(isOfficial) ||
-    Boolean(isGoldVerified) ||
+    effGold ||
     normalizedUser === 'studyspace' ||
     normalizedUser === 'study_space';
 
@@ -32,36 +40,37 @@ export default function VerifiedBadge({
     return () => window.removeEventListener('keydown', onKey);
   }, [infoOpen]);
 
-  if (!isOfficialAccount && !globalVerified && !spaceVerified) return null;
+  if (!isOfficialAccount && !effGlobal && !spaceVerified) return null;
 
-  const fill = isOfficialAccount ? '#E5A000' : globalVerified ? '#0095F6' : '#71717a';
-  const showAffiliationLogo = (globalVerified || isGoldVerified) && !isOwner;
-  const affLabel = (affiliatedBy || 'StudySpace').trim() || 'StudySpace';
+  const fill = isOfficialAccount ? '#E5A000' : effGlobal ? '#0095F6' : '#71717a';
+  const showAffiliationLogo = (effGlobal || effGold) && !effOwner;
+  const affLabel = String(effAffiliatedBy || 'StudySpace').trim() || 'StudySpace';
   const isHostAffiliated = affLabel.toLowerCase() !== 'studyspace';
 
   const title = isOfficialAccount
     ? `${affLabel} Gold Verified`
-    : globalVerified
+    : effGlobal
     ? `Verified • Affiliated by ${affLabel}`
     : 'Verified in this Space';
 
   const heading = isOfficialAccount
-    ? isOwner
+    ? effOwner
       ? 'StudySpace Official Account'
       : 'Gold Verified Account'
-    : globalVerified
+    : effGlobal
     ? 'Verified Account'
     : 'Space Verified';
 
   const defaultDesc = isOfficialAccount
-    ? isOwner
+    ? effOwner
       ? 'This is an official StudySpace account.'
       : `This account holds a Gold Verified badge affiliated by ${affLabel}.`
-    : globalVerified
+    : effGlobal
     ? `This account is verified because it is affiliated with ${affLabel}.`
     : 'This member is verified in this Space.';
 
-  const description = (verifiedNote || '').trim() || defaultDesc;
+  const description = String(effNote).trim() || defaultDesc;
+  const globalVerifiedFlag = effGlobal;
   const logoBoxSize = Math.max(12, Math.round(size * 0.88));
 
   const handleOpen = (e) => {
@@ -184,7 +193,7 @@ export default function VerifiedBadge({
                       borderRadius: 9,
                       backgroundColor: isOfficialAccount
                         ? '#E5A000'
-                        : globalVerified
+                        : globalVerifiedFlag
                         ? 'var(--accent, #2563eb)'
                         : '#71717a',
                       color: '#ffffff',
@@ -194,7 +203,7 @@ export default function VerifiedBadge({
                   </span>
                   <div>
                     <strong style={{ fontSize: 15, display: 'block' }}>{heading}</strong>
-                    {(globalVerified || isOfficialAccount) && (
+                    {(globalVerifiedFlag || isOfficialAccount) && (
                       <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                         Affiliated by {affLabel}
                       </span>

@@ -198,7 +198,7 @@ export default function DirectChatModal({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 15 }}>
               <span>{targetUser.nickname}</span>
-              <VerifiedBadge globalVerified={targetUser.is_verified} size={14} />
+              <VerifiedBadge profile={targetUser} size={14} />
             </div>
             <div style={{ fontSize: 12, color: otherTyping ? 'var(--accent)' : 'var(--text-muted)', fontWeight: otherTyping ? 600 : 400 }}>
               {otherTyping ? 'typing...' : `@${targetUser.username}`}
@@ -236,7 +236,7 @@ export default function DirectChatModal({
                         {isMine ? 'You' : targetUser.nickname}
                       </span>
                       {!isMine && (
-                        <VerifiedBadge globalVerified={targetUser.is_verified} size={13} />
+                        <VerifiedBadge profile={targetUser} size={13} />
                       )}
                     </div>
                     <p className="chat-text">{renderChatText(msg.content)}</p>

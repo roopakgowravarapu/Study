@@ -959,11 +959,7 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
                       <td style={{ color: 'var(--text-secondary)' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           {res.owner?.nickname || res.owner?.username || 'Student'}
-                          <VerifiedBadge
-                            isOwner={res.owner?.is_platform_owner}
-                            globalVerified={res.owner?.is_verified}
-                            size={13}
-                          />
+                          <VerifiedBadge profile={res.owner} size={13} />
                         </span>
                       </td>
                       <td style={{ color: 'var(--text-secondary)' }}>

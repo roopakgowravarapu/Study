@@ -211,8 +211,8 @@ export default function DashboardPage() {
             <span>Welcome back,</span>
             <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
             <VerifiedBadge
+              profile={profile}
               isOwner={profile?.is_platform_owner || isHostUser(user)}
-              globalVerified={profile?.is_verified}
               size={15}
             />
           </p>
@@ -410,8 +410,8 @@ export default function DashboardPage() {
                       >
                         <span>{item.owner?.nickname || profile?.nickname || 'You'}</span>
                         <VerifiedBadge
+                          profile={item.owner || profile}
                           isOwner={item.owner?.is_platform_owner ?? (profile?.is_platform_owner || isHostUser(user))}
-                          globalVerified={item.owner?.is_verified ?? profile?.is_verified}
                           size={13}
                         />
                         <span>— Personal</span>
@@ -526,11 +526,7 @@ export default function DashboardPage() {
                       style={{ display: 'flex', alignItems: 'center', gap: 5 }}
                     >
                       <span>Created by {item.owner?.nickname || 'Member'}</span>
-                      <VerifiedBadge
-                        isOwner={item.owner?.is_platform_owner}
-                        globalVerified={item.owner?.is_verified}
-                        size={13}
-                      />
+                      <VerifiedBadge profile={item.owner} size={13} />
                       <span>— Space</span>
                     </p>
                   </div>

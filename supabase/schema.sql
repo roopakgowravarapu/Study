@@ -1918,6 +1918,9 @@ AS $$
     'nickname', p.nickname,
     'avatar_url', p.avatar_url,
     'is_verified', p.is_verified,
+    'is_gold_verified', p.is_gold_verified,
+    'verified_note', p.verified_note,
+    'affiliated_by', p.affiliated_by,
     'last_message_at', pt.last_message_at,
     'unread_count', pt.unread_count
   ) ORDER BY pt.last_message_at DESC), '[]'::jsonb)

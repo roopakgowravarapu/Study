@@ -237,8 +237,8 @@ export default function ProfilePage() {
             <div style={{ fontWeight: 600, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span>{profile?.nickname}</span>
               <VerifiedBadge
+                profile={profile}
                 isOwner={profile?.is_platform_owner || isHostUser(user)}
-                globalVerified={profile?.is_verified}
                 size={16}
               />
             </div>

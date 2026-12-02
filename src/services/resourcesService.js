@@ -9,7 +9,7 @@ export async function getResourcesBySubject(subjectId) {
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .eq('subject_id', subjectId)
@@ -56,7 +56,7 @@ export async function uploadFileResource({ file, ownerId, subjectId, folderId })
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .single();
@@ -92,7 +92,7 @@ export async function addLinkResource({ title, url, ownerId, subjectId, folderId
     .select(
       `
       *,
-      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner)
+      owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner)
     `
     )
     .single();
@@ -200,7 +200,7 @@ export async function getRecentResources(userId) {
         accessed_at,
         resource:resources(
           *,
-          owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner),
+          owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner),
           subject:subjects(id, name, owner_id)
         )
       `
@@ -213,7 +213,7 @@ export async function getRecentResources(userId) {
       .select(
         `
         *,
-        owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_platform_owner),
+        owner:profiles!resources_owner_id_fkey(id, username, nickname, avatar_url, is_verified, is_gold_verified, verified_note, affiliated_by, is_platform_owner),
         subject:subjects(id, name, owner_id)
       `
       )
