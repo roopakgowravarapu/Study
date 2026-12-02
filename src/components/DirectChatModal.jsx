@@ -22,7 +22,7 @@ export default function DirectChatModal({
   hasSentRequest,
   onSendFriendRequest,
 }) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { toast } = useToast();
 
   const [messages, setMessages] = useState([]);
@@ -235,9 +235,7 @@ export default function DirectChatModal({
                       <span className="chat-sender-name">
                         {isMine ? 'You' : targetUser.nickname}
                       </span>
-                      {!isMine && (
-                        <VerifiedBadge profile={targetUser} size={13} />
-                      )}
+                      <VerifiedBadge profile={isMine ? profile : targetUser} size={13} />
                     </div>
                     <p className="chat-text">{renderChatText(msg.content)}</p>
                     <div className="chat-time">

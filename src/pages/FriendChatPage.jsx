@@ -254,6 +254,16 @@ export default function FriendChatPage() {
     for (const f of friends) {
       if (!map.has(f.id)) {
         map.set(f.id, { ...f, unread_count: 0, last_message_at: null });
+      } else {
+        const existing = map.get(f.id);
+        map.set(f.id, {
+          ...f,
+          ...existing,
+          is_gold_verified: f.is_gold_verified ?? existing.is_gold_verified,
+          verified_note: f.verified_note ?? existing.verified_note,
+          affiliated_by: f.affiliated_by ?? existing.affiliated_by,
+          is_platform_owner: f.is_platform_owner ?? existing.is_platform_owner,
+        });
       }
     }
     if (selectedUser && !map.has(selectedUser.id)) {
@@ -427,11 +437,7 @@ export default function FriendChatPage() {
                       >
                         {f.nickname}
                       </span>
-                      <VerifiedBadge
-                        isOwner={f.is_platform_owner}
-                        globalVerified={f.is_verified}
-                        size={13}
-                      />
+                      <VerifiedBadge profile={f} size={13} />
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       @{f.username} {!isUserFriend && '• Message request'}
@@ -553,9 +559,7 @@ export default function FriendChatPage() {
                               <span className="chat-sender-name">
                                 {isMine ? 'You' : selectedUser.nickname}
                               </span>
-                              {!isMine && (
-                                <VerifiedBadge profile={selectedUser} size={13} />
-                              )}
+                              <VerifiedBadge profile={isMine ? profile : selectedUser} size={13} />
                             </div>
                             {isGifMessage(msg.content) ? (
                               <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />

@@ -206,6 +206,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
               username: m.profile?.username,
               nickname: m.profile?.nickname,
               avatar_url: m.profile?.avatar_url,
+              profile: m.profile,
               globalVerified: m.profile?.is_verified,
               spaceVerified: m.is_verified,
             })),
@@ -386,6 +387,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
                   <span style={{ fontWeight: 600 }}>@{s.username}</span>
                   {!s.isAll && (
                     <VerifiedBadge
+                      profile={s.profile}
                       globalVerified={s.globalVerified}
                       spaceVerified={s.spaceVerified}
                       size={13}
