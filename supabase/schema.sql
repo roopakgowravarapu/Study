@@ -1930,6 +1930,7 @@ GRANT EXECUTE ON FUNCTION public.get_dm_conversations() TO authenticated;
 -- ============================================================================
 -- 8. REALTIME PUBLICATION & REPLICA IDENTITY FOR LIVE UPDATES
 -- ============================================================================
+ALTER TABLE public.direct_messages REPLICA IDENTITY FULL;
 ALTER TABLE public.space_join_requests REPLICA IDENTITY FULL;
 ALTER TABLE public.space_members REPLICA IDENTITY FULL;
 ALTER TABLE public.spaces REPLICA IDENTITY FULL;

@@ -11,6 +11,7 @@ import {
   Ban,
   Unlock,
   ArrowDown,
+  CheckCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -158,9 +159,15 @@ export default function FriendChatPage() {
             ((row.sender_id === user.id && row.receiver_id === selectedUser.id) ||
               (row.sender_id === selectedUser.id && row.receiver_id === user.id))
           ) {
-            loadMessages();
-            if (payload.eventType === 'INSERT' && selectedUser) {
-              bumpConversationToTop(selectedUser, row.created_at || new Date().toISOString());
+            if (payload.eventType === 'UPDATE' && payload.new) {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+              );
+            } else {
+              loadMessages();
+              if (payload.eventType === 'INSERT' && selectedUser) {
+                bumpConversationToTop(selectedUser, row.created_at || new Date().toISOString());
+              }
             }
           } else {
             loadContacts();
@@ -494,6 +501,18 @@ export default function FriendChatPage() {
                             )}
                             <div className="chat-time">
                               <span>{formatTime(msg.created_at)}</span>
+                              {isMine && (
+                                <span
+                                  title={msg.is_read ? 'Seen' : 'Sent'}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    color: msg.is_read ? '#34B7F1' : 'var(--text-muted)',
+                                  }}
+                                >
+                                  <CheckCheck size={14} />
+                                </span>
+                              )}
                               {isMine && (
                                 <button
                                   type="button"

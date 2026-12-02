@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Trash2, MessageSquare, UserPlus, Lock } from 'lucide-react';
+import { Send, Trash2, MessageSquare, UserPlus, Lock, CheckCheck } from 'lucide-react';
 import Modal from './Modal';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
@@ -69,7 +69,13 @@ export default function DirectChatModal({
             ((row.sender_id === user.id && row.receiver_id === targetUser.id) ||
               (row.sender_id === targetUser.id && row.receiver_id === user.id))
           ) {
-            loadMessages();
+            if (payload.eventType === 'UPDATE' && payload.new) {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+              );
+            } else {
+              loadMessages();
+            }
           }
         }
       )
@@ -169,6 +175,18 @@ export default function DirectChatModal({
                     <p className="chat-text">{renderChatText(msg.content)}</p>
                     <div className="chat-time">
                       <span>{formatTime(msg.created_at)}</span>
+                      {isMine && (
+                        <span
+                          title={msg.is_read ? 'Seen' : 'Sent'}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            color: msg.is_read ? '#34B7F1' : 'var(--text-muted)',
+                          }}
+                        >
+                          <CheckCheck size={14} />
+                        </span>
+                      )}
                       {isMine && (
                         <button
                           type="button"
