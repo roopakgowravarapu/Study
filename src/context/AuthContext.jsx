@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { getLocalCached, setLocalCached } from '../utils/cache';
+import { isHostUser } from '../services/hostService';
 import {
   isClassroomTokenExpiringSoon,
   refreshClassroomSessionViaBackend,
@@ -15,6 +16,7 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
 
   const applyTheme = useCallback((theme) => {
     const t = theme === 'dark' ? 'dark' : 'light';
@@ -155,6 +157,38 @@ export function AuthProvider({ children }) {
     };
   }, [user?.id, applyTheme]);
 
+  // Global Supabase Realtime Presence (Host-only visibility for active user count)
+  useEffect(() => {
+    if (!supabase || !user?.id) {
+      setOnlineUserIds([]);
+      return;
+    }
+    const isHost = isHostUser(user);
+    const presenceChannel = supabase.channel('studyspace-online-users', {
+      config: { presence: { key: user.id } },
+    });
+
+    if (isHost) {
+      presenceChannel.on('presence', { event: 'sync' }, () => {
+        const state = presenceChannel.presenceState();
+        setOnlineUserIds(Object.keys(state || {}));
+      });
+    }
+
+    presenceChannel.subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        await presenceChannel.track({
+          user_id: user.id,
+          online_at: new Date().toISOString(),
+        });
+      }
+    });
+
+    return () => {
+      supabase.removeChannel(presenceChannel);
+    };
+  }, [user]);
+
   // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
   useEffect(() => {
     if (!supabase || !user?.id) return;
@@ -255,6 +289,8 @@ export function AuthProvider({ children }) {
         resetPassword,
         updatePassword,
         isPasswordRecovery,
+        onlineUserIds,
+        onlineCount: onlineUserIds.length,
         refreshProfile,
         applyTheme,
       }}

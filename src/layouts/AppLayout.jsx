@@ -27,7 +27,7 @@ import ChatPopupNotifier from '../components/ChatPopupNotifier';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
 
 export default function AppLayout() {
-  const { user, profile } = useAuth();
+  const { user, profile, onlineCount } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -163,6 +163,31 @@ export default function AppLayout() {
             <Link to="/host" className="btn btn-secondary btn-sm" title="Host Mode">
               <Shield size={15} color="var(--accent)" />
               <span className="hide-xs">Host Mode</span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  marginLeft: 4,
+                  padding: '1px 7px',
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(22, 163, 74, 0.14)',
+                  color: '#15803d',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                }}
+                title={`${onlineCount} active on StudySpace right now`}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    backgroundColor: '#16a34a',
+                  }}
+                />
+                {onlineCount}
+              </span>
             </Link>
           )}
 

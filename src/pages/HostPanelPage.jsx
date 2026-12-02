@@ -35,7 +35,7 @@ import {
 import { formatDate } from '../utils/formatters';
 
 export default function HostPanelPage() {
-  const { user } = useAuth();
+  const { user, onlineUserIds, onlineCount } = useAuth();
   const { toast } = useToast();
 
   const [tab, setTab] = useState('users'); // 'users' | 'spaces' | 'blocked'
@@ -320,7 +320,7 @@ export default function HostPanelPage() {
           className={`btn btn-sm ${tab === 'users' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setTab('users')}
         >
-          <Users size={15} /> Users ({data.users?.length || 0})
+          <Users size={15} /> Users ({data.users?.length || 0}) • {onlineCount} Active Now
         </button>
         <button
           type="button"
@@ -355,6 +355,7 @@ export default function HostPanelPage() {
             <tbody>
               {filteredUsers.map((u) => {
                 const isSelf = u.id === user.id;
+                const isOnline = onlineUserIds.includes(u.id);
                 return (
                   <tr key={u.id}>
                     <td>
@@ -371,6 +372,31 @@ export default function HostPanelPage() {
                               affiliatedBy={u.affiliated_by}
                             />
                             {isSelf && <span className="badge badge-accent">Host</span>}
+                            {isOnline && (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '1px 6px',
+                                  borderRadius: 999,
+                                  backgroundColor: 'rgba(22, 163, 74, 0.14)',
+                                  color: '#15803d',
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: '50%',
+                                    backgroundColor: '#16a34a',
+                                  }}
+                                />
+                                Active
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
