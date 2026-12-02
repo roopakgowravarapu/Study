@@ -181,10 +181,15 @@ export default function DirectChatModal({
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            color: msg.is_read ? '#34B7F1' : 'var(--text-muted)',
+                            justifyContent: 'center',
+                            padding: msg.is_read ? '1px 5px' : '0 2px',
+                            borderRadius: 999,
+                            backgroundColor: msg.is_read ? '#ffffff' : 'transparent',
+                            color: msg.is_read ? '#0095F6' : 'var(--text-muted)',
+                            boxShadow: msg.is_read ? '0 1px 2px rgba(0,0,0,0.12)' : 'none',
                           }}
                         >
-                          <CheckCheck size={14} />
+                          <CheckCheck size={15} strokeWidth={2.6} />
                         </span>
                       )}
                       {isMine && (

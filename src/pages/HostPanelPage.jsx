@@ -30,6 +30,7 @@ import {
   hostSetSpaceMemberVerified,
   getMaintenanceMode,
   hostSetMaintenanceMode,
+  hostSetUserBadge,
 } from '../services/hostService';
 import { formatDate } from '../utils/formatters';
 
@@ -49,6 +50,12 @@ export default function HostPanelPage() {
   const [maintenanceOn, setMaintenanceOn] = useState(false);
   const [maintenanceMsg, setMaintenanceMsg] = useState('');
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
+
+  const [badgeUser, setBadgeUser] = useState(null);
+  const [badgeGlobal, setBadgeGlobal] = useState(false);
+  const [badgeGold, setBadgeGold] = useState(false);
+  const [badgeAffiliatedBy, setBadgeAffiliatedBy] = useState('StudySpace');
+  const [badgeNote, setBadgeNote] = useState('');
 
   const isHost = isHostUser(user);
 
@@ -356,7 +363,13 @@ export default function HostPanelPage() {
                         <div>
                           <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                             <span>{u.nickname}</span>
-                            <VerifiedBadge globalVerified={u.is_verified} />
+                            <VerifiedBadge
+                              globalVerified={u.is_verified}
+                              isGoldVerified={u.is_gold_verified}
+                              username={u.username}
+                              verifiedNote={u.verified_note}
+                              affiliatedBy={u.affiliated_by}
+                            />
                             {isSelf && <span className="badge badge-accent">Host</span>}
                           </div>
                         </div>
@@ -366,13 +379,26 @@ export default function HostPanelPage() {
                     <td style={{ color: 'var(--text-secondary)' }}>{u.email}</td>
                     <td style={{ color: 'var(--text-secondary)' }}>{formatDate(u.created_at)}</td>
                     <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
-                          className={`btn btn-sm ${u.is_verified ? 'btn-primary' : 'btn-secondary'}`}
-                          onClick={() => handleToggleGlobalVerify(u)}
+                          className={`btn btn-sm ${
+                            u.is_gold_verified || u.is_verified ? 'btn-primary' : 'btn-secondary'
+                          }`}
+                          onClick={() => {
+                            setBadgeUser(u);
+                            setBadgeGlobal(Boolean(u.is_verified));
+                            setBadgeGold(Boolean(u.is_gold_verified));
+                            setBadgeAffiliatedBy(u.affiliated_by || 'StudySpace');
+                            setBadgeNote(u.verified_note || '');
+                          }}
                         >
-                          <BadgeCheck size={13} /> {u.is_verified ? 'Verified' : 'Verify Global'}
+                          <BadgeCheck size={13} />{' '}
+                          {u.is_gold_verified
+                            ? 'Gold Badge'
+                            : u.is_verified
+                            ? 'Verified'
+                            : 'Badge / Affiliate'}
                         </button>
                         <button
                           type="button"
@@ -565,6 +591,106 @@ export default function HostPanelPage() {
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(badgeUser)}
+        onClose={() => setBadgeUser(null)}
+        title={`Badge & Affiliation — ${badgeUser?.nickname || ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!badgeUser) return;
+            setSaving(true);
+            try {
+              await hostSetUserBadge({
+                userId: badgeUser.id,
+                globalVerified: badgeGlobal,
+                goldVerified: badgeGold,
+                verifiedNote: badgeNote,
+                affiliatedBy: badgeAffiliatedBy,
+              });
+              toast(`Updated badge for ${badgeUser.nickname}.`, 'success');
+              setBadgeUser(null);
+              loadData();
+            } catch (err) {
+              toast(err.message || 'Failed to update badge.', 'error');
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={badgeGlobal}
+                onChange={(e) => setBadgeGlobal(e.target.checked)}
+              />
+              <span>Blue Global Verified Tick</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={badgeGold}
+                onChange={(e) => setBadgeGold(e.target.checked)}
+              />
+              <span style={{ color: '#b45309', fontWeight: 600 }}>Gold Official / VIP Tick</span>
+            </label>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Affiliated By</label>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  badgeAffiliatedBy === 'StudySpace' ? 'btn-primary' : 'btn-secondary'
+                }`}
+                onClick={() => setBadgeAffiliatedBy('StudySpace')}
+              >
+                StudySpace
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  badgeAffiliatedBy !== 'StudySpace' ? 'btn-primary' : 'btn-secondary'
+                }`}
+                onClick={() => setBadgeAffiliatedBy('Roopak (Host)')}
+              >
+                Me (Roopak / Host)
+              </button>
+            </div>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="StudySpace or your name..."
+              value={badgeAffiliatedBy}
+              onChange={(e) => setBadgeAffiliatedBy(e.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Custom Affiliation Text</label>
+            <textarea
+              className="form-textarea"
+              rows={2}
+              placeholder="e.g. This account is affiliated by Roopak / StudySpace."
+              value={badgeNote}
+              onChange={(e) => setBadgeNote(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setBadgeUser(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Badge'}
             </button>
           </div>
         </form>

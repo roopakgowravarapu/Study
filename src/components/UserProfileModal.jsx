@@ -41,11 +41,21 @@ export default function UserProfileModal({ isOpen, onClose, userId }) {
                 <span>{prof.nickname}</span>
                 <VerifiedBadge
                   isOwner={prof.is_platform_owner}
+                  isGoldVerified={prof.is_gold_verified}
                   globalVerified={prof.is_verified}
+                  username={prof.username}
+                  verifiedNote={prof.verified_note}
+                  affiliatedBy={prof.affiliated_by}
                   size={17}
                 />
               </div>
               <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>@{prof.username}</div>
+              {(prof.is_verified || prof.is_gold_verified || prof.is_platform_owner) && (
+                <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 500, marginTop: 3 }}>
+                  {prof.verified_note ||
+                    `Affiliated by ${prof.affiliated_by || 'StudySpace'}`}
+                </div>
+              )}
               <div
                 style={{
                   display: 'flex',

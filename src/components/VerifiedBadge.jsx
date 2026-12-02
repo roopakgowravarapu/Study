@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, X } from 'lucide-react';
+import { BookOpen, Shield, X } from 'lucide-react';
 
 export default function VerifiedBadge({
   isOwner = false,
   isOfficial = false,
+  isGoldVerified = false,
   username = '',
   globalVerified = false,
   spaceVerified = false,
+  verifiedNote = '',
+  affiliatedBy = 'StudySpace',
   size = 16,
 }) {
   const [infoOpen, setInfoOpen] = useState(false);
@@ -16,6 +19,7 @@ export default function VerifiedBadge({
   const isOfficialAccount =
     Boolean(isOwner) ||
     Boolean(isOfficial) ||
+    Boolean(isGoldVerified) ||
     normalizedUser === 'studyspace' ||
     normalizedUser === 'study_space';
 
@@ -31,26 +35,33 @@ export default function VerifiedBadge({
   if (!isOfficialAccount && !globalVerified && !spaceVerified) return null;
 
   const fill = isOfficialAccount ? '#E5A000' : globalVerified ? '#0095F6' : '#71717a';
-  const showAffiliationLogo = globalVerified && !isOfficialAccount;
+  const showAffiliationLogo = (globalVerified || isGoldVerified) && !isOwner;
+  const affLabel = (affiliatedBy || 'StudySpace').trim() || 'StudySpace';
+  const isHostAffiliated = affLabel.toLowerCase() !== 'studyspace';
 
   const title = isOfficialAccount
-    ? 'StudySpace Owner'
+    ? `${affLabel} Gold Verified`
     : globalVerified
-    ? 'Verified • Affiliated with StudySpace'
+    ? `Verified • Affiliated by ${affLabel}`
     : 'Verified in this Space';
 
   const heading = isOfficialAccount
-    ? 'StudySpace Owner'
+    ? isOwner
+      ? 'StudySpace Official Account'
+      : 'Gold Verified Account'
     : globalVerified
     ? 'Verified Account'
     : 'Space Verified';
 
-  const description = isOfficialAccount
-    ? 'This is the official StudySpace Owner account.'
+  const defaultDesc = isOfficialAccount
+    ? isOwner
+      ? 'This is an official StudySpace account.'
+      : `This account holds a Gold Verified badge affiliated by ${affLabel}.`
     : globalVerified
-    ? 'This account is verified because it is affiliated with StudySpace.'
+    ? `This account is verified because it is affiliated with ${affLabel}.`
     : 'This member is verified in this Space.';
 
+  const description = (verifiedNote || '').trim() || defaultDesc;
   const logoBoxSize = Math.max(12, Math.round(size * 0.88));
 
   const handleOpen = (e) => {
@@ -109,12 +120,16 @@ export default function VerifiedBadge({
               width: logoBoxSize,
               height: logoBoxSize,
               borderRadius: Math.max(3, Math.round(logoBoxSize * 0.25)),
-              backgroundColor: 'var(--accent, #2563eb)',
+              backgroundColor: isOfficialAccount ? '#E5A000' : 'var(--accent, #2563eb)',
               color: '#ffffff',
               boxShadow: '0 0 0 1px rgba(0,0,0,0.08)',
             }}
           >
-            <BookOpen size={Math.max(8, Math.round(logoBoxSize * 0.68))} />
+            {isHostAffiliated ? (
+              <Shield size={Math.max(8, Math.round(logoBoxSize * 0.68))} />
+            ) : (
+              <BookOpen size={Math.max(8, Math.round(logoBoxSize * 0.68))} />
+            )}
           </span>
         )}
       </button>
@@ -141,7 +156,7 @@ export default function VerifiedBadge({
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
-                maxWidth: 340,
+                maxWidth: 360,
                 backgroundColor: 'var(--bg-surface, #ffffff)',
                 color: 'var(--text-primary, #0f172a)',
                 border: '1px solid var(--border, #e2e8f0)',
@@ -175,9 +190,16 @@ export default function VerifiedBadge({
                       color: '#ffffff',
                     }}
                   >
-                    <BookOpen size={18} />
+                    {isHostAffiliated ? <Shield size={18} /> : <BookOpen size={18} />}
                   </span>
-                  <strong style={{ fontSize: 15 }}>{heading}</strong>
+                  <div>
+                    <strong style={{ fontSize: 15, display: 'block' }}>{heading}</strong>
+                    {(globalVerified || isOfficialAccount) && (
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        Affiliated by {affLabel}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"

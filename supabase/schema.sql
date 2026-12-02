@@ -1156,7 +1156,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(row_to_json(u) ORDER BY u.created_at DESC), '[]'::jsonb)
   INTO v_users
   FROM (
-    SELECT p.id, p.username, p.nickname, p.avatar_url, p.is_verified, p.created_at, au.email
+    SELECT p.id, p.username, p.nickname, p.avatar_url, p.is_verified, p.is_gold_verified, p.verified_note, p.affiliated_by, p.created_at, au.email
     FROM public.profiles p
     JOIN auth.users au ON au.id = p.id
   ) u;
@@ -2029,3 +2029,38 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.host_set_maintenance_mode(boolean, text) TO authenticated;
+
+-- Gold tick & custom affiliation fields on profiles
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_gold_verified boolean NOT NULL DEFAULT false;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS verified_note text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS affiliated_by text NOT NULL DEFAULT 'StudySpace';
+
+CREATE OR REPLACE FUNCTION public.host_set_user_badge(
+  p_user_id uuid,
+  p_global_verified boolean,
+  p_gold_verified boolean,
+  p_verified_note text DEFAULT NULL,
+  p_affiliated_by text DEFAULT 'StudySpace'
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Unauthorized: Host privileges required.';
+  END IF;
+
+  UPDATE public.profiles
+  SET
+    is_verified = coalesce(p_global_verified, false),
+    is_gold_verified = coalesce(p_gold_verified, false),
+    verified_note = nullif(trim(p_verified_note), ''),
+    affiliated_by = coalesce(nullif(trim(p_affiliated_by), ''), 'StudySpace'),
+    updated_at = now()
+  WHERE id = p_user_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.host_set_user_badge(uuid, boolean, boolean, text, text) TO authenticated;

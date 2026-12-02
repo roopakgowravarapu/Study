@@ -92,3 +92,20 @@ export async function hostSetMaintenanceMode(enabled, message) {
   if (error) throw error;
   return data;
 }
+
+export async function hostSetUserBadge({
+  userId,
+  globalVerified,
+  goldVerified,
+  verifiedNote,
+  affiliatedBy,
+}) {
+  const { error } = await supabase.rpc('host_set_user_badge', {
+    p_user_id: userId,
+    p_global_verified: Boolean(globalVerified),
+    p_gold_verified: Boolean(goldVerified),
+    p_verified_note: verifiedNote || null,
+    p_affiliated_by: affiliatedBy || 'StudySpace',
+  });
+  if (error) throw error;
+}
