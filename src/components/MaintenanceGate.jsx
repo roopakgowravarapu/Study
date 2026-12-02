@@ -6,20 +6,31 @@ import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { isHostUser, getMaintenanceMode, hostSetMaintenanceMode } from '../services/hostService';
 import { useRealtimeTables } from '../utils/realtime';
+import { getLocalCached, setLocalCached } from '../utils/cache';
+
+const MAINT_CACHE_KEY = 'site_maintenance_mode';
 
 export default function MaintenanceGate({ children }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [maintenance, setMaintenance] = useState({ enabled: false, message: '' });
+  const [maintenance, setMaintenance] = useState(
+    () => getLocalCached(MAINT_CACHE_KEY) || { enabled: false, message: '' }
+  );
+  const [checking, setChecking] = useState(() => !getLocalCached(MAINT_CACHE_KEY));
   const [toggling, setToggling] = useState(false);
   const isHost = isHostUser(user);
 
   const loadMaintenance = useCallback(async () => {
-    const state = await getMaintenanceMode();
-    setMaintenance(state);
+    try {
+      const state = await getMaintenanceMode();
+      setMaintenance(state);
+      setLocalCached(MAINT_CACHE_KEY, state);
+    } finally {
+      setChecking(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -36,8 +47,10 @@ export default function MaintenanceGate({ children }) {
   const handleTurnOff = async () => {
     setToggling(true);
     try {
-      await hostSetMaintenanceMode(false);
-      setMaintenance((prev) => ({ ...prev, enabled: false }));
+      await hostSetMaintenanceMode(false, maintenance.message);
+      const next = { ...maintenance, enabled: false };
+      setMaintenance(next);
+      setLocalCached(MAINT_CACHE_KEY, next);
       toast('Maintenance Mode turned off. Site is live for everyone.', 'success');
     } catch (err) {
       toast(err.message || 'Could not disable maintenance mode.', 'error');
@@ -45,6 +58,24 @@ export default function MaintenanceGate({ children }) {
       setToggling(false);
     }
   };
+
+  if ((checking || authLoading) && !isHost && location.pathname !== '/login') {
+    return (
+      <div
+        className="auth-page"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-secondary)',
+          fontSize: 14,
+        }}
+      >
+        Loading StudySpace...
+      </div>
+    );
+  }
 
   if (maintenance.enabled && !isHost && location.pathname !== '/login') {
     return (
@@ -115,7 +146,7 @@ export default function MaintenanceGate({ children }) {
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Wrench size={14} /> Maintenance Mode is ON — users see "Server is Under Maintenance".
+            <Wrench size={14} /> Maintenance Mode is ON — users see: "{maintenance.message || 'Server is under maintenance.'}"
           </span>
           <button
             type="button"

@@ -47,6 +47,7 @@ export default function HostPanelPage() {
   const [newUsername, setNewUsername] = useState('');
   const [saving, setSaving] = useState(false);
   const [maintenanceOn, setMaintenanceOn] = useState(false);
+  const [maintenanceMsg, setMaintenanceMsg] = useState('');
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
 
   const isHost = isHostUser(user);
@@ -61,6 +62,9 @@ export default function HostPanelPage() {
       ]);
       setData(res || { users: [], spaces: [], blocked: [] });
       setMaintenanceOn(Boolean(maint?.enabled));
+      setMaintenanceMsg(
+        maint?.message || 'The server is currently under maintenance. Please check back shortly.'
+      );
     } catch (err) {
       toast(err.message || 'Failed to load Host data.', 'error');
     } finally {
@@ -86,15 +90,15 @@ export default function HostPanelPage() {
     );
   }
 
-  const handleToggleMaintenance = async () => {
-    const next = !maintenanceOn;
+  const handleToggleMaintenance = async (overrideEnabled = null) => {
+    const next = overrideEnabled === null ? !maintenanceOn : overrideEnabled;
     setTogglingMaintenance(true);
     try {
-      await hostSetMaintenanceMode(next);
+      await hostSetMaintenanceMode(next, maintenanceMsg);
       setMaintenanceOn(next);
       toast(
         next
-          ? 'Maintenance Mode enabled. Users now see "Server is Under Maintenance".'
+          ? 'Maintenance Mode enabled. Users now see your maintenance message.'
           : 'Maintenance Mode disabled. Site is live for everyone.',
         next ? 'info' : 'success'
       );
@@ -247,10 +251,29 @@ export default function HostPanelPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            className="form-input"
+            style={{ width: 280, maxWidth: '100%', paddingTop: 7, paddingBottom: 7 }}
+            placeholder="e.g. Back online at 5:30 PM IST..."
+            value={maintenanceMsg}
+            onChange={(e) => setMaintenanceMsg(e.target.value)}
+            aria-label="Maintenance message"
+          />
+          {maintenanceOn && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => handleToggleMaintenance(true)}
+              disabled={togglingMaintenance}
+            >
+              Update Text
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-sm ${maintenanceOn ? 'btn-danger' : 'btn-secondary'}`}
-            onClick={handleToggleMaintenance}
+            onClick={() => handleToggleMaintenance()}
             disabled={togglingMaintenance}
           >
             <Wrench size={14} />
@@ -261,7 +284,7 @@ export default function HostPanelPage() {
               : 'Maintenance Mode: OFF'}
           </button>
 
-          <div style={{ position: 'relative', width: 260, maxWidth: '100%' }}>
+          <div style={{ position: 'relative', width: 240, maxWidth: '100%' }}>
             <Search
               size={15}
               style={{
