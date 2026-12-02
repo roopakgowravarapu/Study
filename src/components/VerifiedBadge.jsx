@@ -34,19 +34,19 @@ export default function VerifiedBadge({
   const showAffiliationLogo = globalVerified && !isOfficialAccount;
 
   const title = isOfficialAccount
-    ? 'StudySpace Official Account'
+    ? 'StudySpace Owner'
     : globalVerified
     ? 'Verified • Affiliated with StudySpace'
     : 'Verified in this Space';
 
   const heading = isOfficialAccount
-    ? 'StudySpace Official Account'
+    ? 'StudySpace Owner'
     : globalVerified
     ? 'Verified Account'
     : 'Space Verified';
 
   const description = isOfficialAccount
-    ? 'This is an official StudySpace account.'
+    ? 'This is the official StudySpace Owner account.'
     : globalVerified
     ? 'This account is verified because it is affiliated with StudySpace.'
     : 'This member is verified in this Space.';
