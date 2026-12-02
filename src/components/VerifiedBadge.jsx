@@ -2,8 +2,6 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Shield, X } from 'lucide-react';
 
-const HIDE_VERIFIED_BADGES = true;
-
 export default function VerifiedBadge({
   profile = null,
   isOwner = false,
@@ -17,8 +15,6 @@ export default function VerifiedBadge({
   size = 16,
 }) {
   const [infoOpen, setInfoOpen] = useState(false);
-
-  if (HIDE_VERIFIED_BADGES) return null;
 
   const effOwner = Boolean(isOwner || profile?.is_platform_owner);
   const effGold = Boolean(isGoldVerified || profile?.is_gold_verified);
