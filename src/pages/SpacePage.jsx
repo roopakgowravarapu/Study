@@ -50,6 +50,7 @@ import { getFriendsAndRequests } from '../services/socialService';
 import { isHostUser } from '../services/hostService';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
+import { getLocalCached, setLocalCached } from '../utils/cache';
 
 export default function SpacePage() {
   const { spaceId } = useParams();
@@ -104,9 +105,17 @@ export default function SpacePage() {
   }, [spaceId]);
 
   const loadSpace = useCallback(async (silent = false) => {
+    const cacheKey = `space_view:${spaceId}`;
     if (!silent) {
-      setLoading(true);
-      setError('');
+      const cached = getLocalCached(cacheKey);
+      if (cached?.sp) {
+        applySpaceData(cached.sp, cached.mems || [], cached.unreadMap || {}, cached.reqs || [], cached.cdns || []);
+        setLoading(false);
+        setError('');
+      } else {
+        setLoading(true);
+        setError('');
+      }
     }
     try {
       const [sp, mems, unreadMap, reqs, cdns] = await Promise.all([
@@ -117,9 +126,12 @@ export default function SpacePage() {
         getSpaceExamCountdowns(spaceId).catch(() => []),
       ]);
       applySpaceData(sp, mems, unreadMap, reqs, cdns);
+      setLocalCached(cacheKey, { sp, mems, unreadMap, reqs, cdns });
     } catch (err) {
       if (!silent) {
-        setError(err.message || 'Space not found or you are not a member.');
+        if (!getLocalCached(cacheKey)?.sp) {
+          setError(err.message || 'Space not found or you are not a member.');
+        }
       } else {
         toast('You no longer have access to this Space.', 'info');
         navigate('/dashboard', { replace: true });
@@ -191,6 +203,7 @@ export default function SpacePage() {
   };
 
   const handleRespondJoinRequest = async (req, accept) => {
+    setJoinRequests((prev) => prev.filter((r) => r.id !== req.id));
     try {
       await respondSpaceJoinRequest(req.id, accept);
       toast(
@@ -199,8 +212,9 @@ export default function SpacePage() {
           : `Declined ${req.requester?.nickname || 'student'}.`,
         accept ? 'success' : 'info'
       );
-      loadSpace();
+      loadSpace(true);
     } catch (err) {
+      loadSpace(true);
       toast(err.message || 'Could not process join request.', 'error');
     }
   };

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
+import { getLocalCached, setLocalCached } from '../utils/cache';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import UserProfileModal from '../components/UserProfileModal';
@@ -33,14 +34,28 @@ export default function FriendsPage() {
 
   const loadFriends = useCallback(async (silent = false) => {
     if (!user) return;
-    if (!silent) setLoading(true);
+    const cacheKey = `friends_view:${user.id}`;
+    if (!silent) {
+      const cached = getLocalCached(cacheKey);
+      if (cached) {
+        setFriends(cached.friends || []);
+        setIncoming(cached.incoming || []);
+        setOutgoing(cached.outgoing || []);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    }
     try {
       const data = await getFriendsAndRequests(user.id);
       setFriends(data.friends);
       setIncoming(data.incoming);
       setOutgoing(data.outgoing);
+      setLocalCached(cacheKey, data);
     } catch (err) {
-      if (!silent) toast(err.message || 'Failed to load friends.', 'error');
+      if (!silent && !getLocalCached(cacheKey)) {
+        toast(err.message || 'Failed to load friends.', 'error');
+      }
     } finally {
       if (!silent) setLoading(false);
     }

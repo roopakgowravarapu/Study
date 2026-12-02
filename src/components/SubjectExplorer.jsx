@@ -55,7 +55,7 @@ import {
   isOfficeDocument,
 } from '../utils/formatters';
 import { getBannerUrl } from '../utils/banners';
-import { getCached } from '../utils/cache';
+import { getCached, getLocalCached, setLocalCached } from '../utils/cache';
 import { useRealtimeTables } from '../utils/realtime';
 import { takeClassroomReopenFlag } from '../utils/classroomSession';
 
@@ -123,9 +123,9 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
-    const cachedSubj = getCached(`subject:${subjectId}`, 300000);
-    const cachedFlds = getCached(`subject_folders:${subjectId}`, 300000);
-    const cachedRess = getCached(`subject_resources:${subjectId}`, 300000);
+    const cachedSubj = getCached(`subject:${subjectId}`, 300000) || getLocalCached(`subject:${subjectId}`);
+    const cachedFlds = getCached(`subject_folders:${subjectId}`, 300000) || getLocalCached(`subject_folders:${subjectId}`);
+    const cachedRess = getCached(`subject_resources:${subjectId}`, 300000) || getLocalCached(`subject_resources:${subjectId}`);
 
     if (cachedSubj && cachedFlds && cachedRess) {
       setSubject(cachedSubj);
@@ -149,6 +149,9 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       setSubject(subj);
       setFolders(flds);
       setResources(ress);
+      setLocalCached(`subject:${subjectId}`, subj);
+      setLocalCached(`subject_folders:${subjectId}`, flds);
+      setLocalCached(`subject_resources:${subjectId}`, ress);
     } catch (err) {
       if (err?.message?.toLowerCase().includes('jwt expired') && supabase) {
         const { data: refreshed } = await supabase.auth.refreshSession();

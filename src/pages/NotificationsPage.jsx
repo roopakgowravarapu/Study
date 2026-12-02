@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
+import { getLocalCached, setLocalCached } from '../utils/cache';
 import {
   getNotifications,
   markNotificationRead,
@@ -22,16 +23,28 @@ export default function NotificationsPage() {
 
   const loadNotifications = useCallback(async (silent = false) => {
     if (!user) return;
-    if (!silent) setLoading(true);
+    const cacheKey = `notifications_view:${user.id}`;
+    if (!silent) {
+      const cached = getLocalCached(cacheKey);
+      if (cached) {
+        setNotifications(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    }
     try {
       const data = await getNotifications(user.id);
       setNotifications(data);
+      setLocalCached(cacheKey, data);
       // Automatically mark notifications as read once the user views the page
       if (data.some((n) => !n.is_read)) {
         markAllNotificationsRead(user.id).catch(() => {});
       }
     } catch (err) {
-      if (!silent) toast(err.message || 'Failed to load notifications.', 'error');
+      if (!silent && !getLocalCached(cacheKey)) {
+        toast(err.message || 'Failed to load notifications.', 'error');
+      }
     } finally {
       if (!silent) setLoading(false);
     }
