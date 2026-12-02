@@ -61,7 +61,14 @@ export default function SpacePage() {
   const [space, setSpace] = useState(null);
   const [members, setMembers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('members'); // 'members' | 'common'
+  const [activeTab, setActiveTab] = useState(() => {
+    const savedTab = sessionStorage.getItem('studyspace_space_tab');
+    if (savedTab === 'common') {
+      sessionStorage.removeItem('studyspace_space_tab');
+      return 'common';
+    }
+    return 'members';
+  }); // 'members' | 'common'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -144,6 +151,22 @@ export default function SpacePage() {
   useEffect(() => {
     loadSpace(false);
   }, [loadSpace]);
+
+  useEffect(() => {
+    const onOAuthTab = () => {
+      const savedTab = sessionStorage.getItem('studyspace_space_tab');
+      if (savedTab === 'common') {
+        sessionStorage.removeItem('studyspace_space_tab');
+        setActiveTab('common');
+      }
+    };
+    window.addEventListener('studyspace:classroom-connected', onOAuthTab);
+    window.addEventListener('studyspace:classroom-error', onOAuthTab);
+    return () => {
+      window.removeEventListener('studyspace:classroom-connected', onOAuthTab);
+      window.removeEventListener('studyspace:classroom-error', onOAuthTab);
+    };
+  }, []);
 
   const silentRefreshSpace = useCallback(() => {
     loadSpace(true);

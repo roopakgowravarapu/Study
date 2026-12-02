@@ -201,13 +201,15 @@ export async function consumePendingClassroomOAuthCallback() {
     }
     sessionStorage.removeItem(OAUTH_PENDING_KEY);
 
-    const returnHash = pending?.returnHash || window.location.hash || '#/dashboard';
+    const returnHash = pending?.returnHash || '#/dashboard';
     const redirectUri = pending?.redirectUri || getClassroomRedirectUri();
-    window.history.replaceState(null, '', `${window.location.pathname}${returnHash}`);
+    if (pending?.modalContext === 'space-common') {
+      sessionStorage.setItem('studyspace_space_tab', 'common');
+    }
+    // Strip ?code=...&state=... first without touching hash, then assign hash so HashRouter navigates
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
     if (window.location.hash !== returnHash) {
       window.location.hash = returnHash;
-    } else {
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
     }
 
     if (oauthError) {
