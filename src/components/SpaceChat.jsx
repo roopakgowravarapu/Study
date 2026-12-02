@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
+import { renderChatText } from '../utils/chatLinks';
 import GifPicker, { isGifMessage, getGifUrl } from './GifPicker';
 import {
   getSpaceMessages,
@@ -129,25 +130,8 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
             })),
         ].slice(0, 6);
 
-  const renderMessageContent = (content) => {
-    const parts = content.split(/(@[a-zA-Z0-9_]+)/g);
-    return parts.map((part, idx) => {
-      if (part.startsWith('@') && part.length > 1) {
-        return (
-          <span
-            key={idx}
-            style={{
-              color: 'var(--accent)',
-              fontWeight: 600,
-            }}
-          >
-            {part}
-          </span>
-        );
-      }
-      return part;
-    });
-  };
+  const renderMessageContent = (content) =>
+    renderChatText(content, { highlightMentions: true });
 
   const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();

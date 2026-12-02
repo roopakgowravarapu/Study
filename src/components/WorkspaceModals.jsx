@@ -319,8 +319,13 @@ export function JoinSpaceModal({ isOpen, onClose, onJoined, initialCode = '' }) 
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (initialCode) setSpaceCode(initialCode);
-  }, [initialCode]);
+    if (isOpen) {
+      setError('');
+      if (initialCode) {
+        setSpaceCode(initialCode.toUpperCase());
+      }
+    }
+  }, [initialCode, isOpen]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

@@ -36,12 +36,44 @@ export default function AppLayout() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // 'subject' | 'space' | 'join' | null
+  const [joinInitialCode, setJoinInitialCode] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const createMenuRef = useRef(null);
 
   useEffect(() => {
     setSidebarOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    const onOpenJoin = (e) => {
+      const code = typeof e.detail === 'string' ? e.detail.trim().toUpperCase() : '';
+      if (code) {
+        setJoinInitialCode(code);
+        setActiveModal('join');
+      }
+    };
+    window.addEventListener('studyspace:open-join', onOpenJoin);
+    return () => window.removeEventListener('studyspace:open-join', onOpenJoin);
+  }, []);
+
+  useEffect(() => {
+    const windowParams = new URLSearchParams(window.location.search);
+    const routeParams = new URLSearchParams(location.search);
+    const joinCode = (windowParams.get('join') || routeParams.get('join') || '').trim().toUpperCase();
+    if (joinCode) {
+      setJoinInitialCode(joinCode);
+      setActiveModal('join');
+      if (windowParams.get('join')) {
+        windowParams.delete('join');
+        const nextSearch = windowParams.toString();
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+        );
+      }
+    }
+  }, [location.search]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -311,7 +343,11 @@ export default function AppLayout() {
 
       <JoinSpaceModal
         isOpen={activeModal === 'join'}
-        onClose={() => setActiveModal(null)}
+        onClose={() => {
+          setActiveModal(null);
+          setJoinInitialCode('');
+        }}
+        initialCode={joinInitialCode}
         onJoined={(space) => {
           triggerWorkspaceRefresh();
           navigate(`/space/${space.id}`);

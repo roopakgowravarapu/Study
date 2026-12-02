@@ -19,6 +19,7 @@ import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import GifPicker, { isGifMessage, getGifUrl } from '../components/GifPicker';
 import UserProfileModal from '../components/UserProfileModal';
+import { renderChatText } from '../utils/chatLinks';
 import {
   getFriendsAndRequests,
   getDmConversations,
@@ -489,7 +490,7 @@ export default function FriendChatPage() {
                             {isGifMessage(msg.content) ? (
                               <img src={getGifUrl(msg.content)} alt="GIF" className="chat-gif" />
                             ) : (
-                              <p className="chat-text">{msg.content}</p>
+                              <p className="chat-text">{renderChatText(msg.content)}</p>
                             )}
                             <div className="chat-time">
                               <span>{formatTime(msg.created_at)}</span>

@@ -5,6 +5,7 @@ import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { renderChatText } from '../utils/chatLinks';
 import { supabase } from '../supabase/client';
 import {
   getDirectMessages,
@@ -165,7 +166,7 @@ export default function DirectChatModal({
                         <VerifiedBadge globalVerified={targetUser.is_verified} size={13} />
                       )}
                     </div>
-                    <p className="chat-text">{msg.content}</p>
+                    <p className="chat-text">{renderChatText(msg.content)}</p>
                     <div className="chat-time">
                       <span>{formatTime(msg.created_at)}</span>
                       {isMine && (
