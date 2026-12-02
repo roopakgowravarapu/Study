@@ -2067,3 +2067,28 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.host_set_user_badge(uuid, boolean, boolean, text, text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.host_set_registrations_enabled(p_enabled boolean)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_val jsonb;
+BEGIN
+  IF NOT public.is_host() THEN
+    RAISE EXCEPTION 'Only the Host can toggle registrations.';
+  END IF;
+
+  v_val := jsonb_build_object('enabled', coalesce(p_enabled, true));
+
+  INSERT INTO public.site_settings (key, value, updated_at)
+  VALUES ('registrations_enabled', v_val, now())
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
+
+  RETURN v_val;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.host_set_registrations_enabled(boolean) TO authenticated;

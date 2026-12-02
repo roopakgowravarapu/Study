@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { getLocalCached, setLocalCached } from '../utils/cache';
-import { isHostUser } from '../services/hostService';
+import { isHostUser, getRegistrationsEnabled } from '../services/hostService';
 import {
   isClassroomTokenExpiringSoon,
   refreshClassroomSessionViaBackend,
@@ -209,6 +209,10 @@ export function AuthProvider({ children }) {
 
   const signUp = async ({ email, username, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');
+    const regAllowed = await getRegistrationsEnabled().catch(() => true);
+    if (!regAllowed) {
+      throw new Error('Network connection error. Unable to reach the registration server.');
+    }
     const cleanUsername = username.trim().toLowerCase();
 
     const { data: available, error: checkErr } = await supabase.rpc('check_username_available', {

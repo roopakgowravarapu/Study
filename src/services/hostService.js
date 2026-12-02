@@ -109,3 +109,22 @@ export async function hostSetUserBadge({
   });
   if (error) throw error;
 }
+
+export async function getRegistrationsEnabled() {
+  if (!supabase) return true;
+  const { data, error } = await supabase
+    .from('site_settings')
+    .select('value')
+    .eq('key', 'registrations_enabled')
+    .maybeSingle();
+  if (error || !data?.value) return true;
+  return data.value.enabled !== false;
+}
+
+export async function hostSetRegistrationsEnabled(enabled) {
+  const { data, error } = await supabase.rpc('host_set_registrations_enabled', {
+    p_enabled: Boolean(enabled),
+  });
+  if (error) throw error;
+  return data;
+}

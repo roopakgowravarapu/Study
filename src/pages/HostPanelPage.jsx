@@ -31,6 +31,8 @@ import {
   getMaintenanceMode,
   hostSetMaintenanceMode,
   hostSetUserBadge,
+  getRegistrationsEnabled,
+  hostSetRegistrationsEnabled,
 } from '../services/hostService';
 import { formatDate } from '../utils/formatters';
 
@@ -50,6 +52,8 @@ export default function HostPanelPage() {
   const [maintenanceOn, setMaintenanceOn] = useState(false);
   const [maintenanceMsg, setMaintenanceMsg] = useState('');
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
+  const [registrationsOn, setRegistrationsOn] = useState(true);
+  const [togglingRegistrations, setTogglingRegistrations] = useState(false);
 
   const [badgeUser, setBadgeUser] = useState(null);
   const [badgeGlobal, setBadgeGlobal] = useState(false);
@@ -63,12 +67,14 @@ export default function HostPanelPage() {
     if (!isHost) return;
     setLoading(true);
     try {
-      const [res, maint] = await Promise.all([
+      const [res, maint, regEnabled] = await Promise.all([
         getHostDashboardData(),
         getMaintenanceMode().catch(() => ({ enabled: false })),
+        getRegistrationsEnabled().catch(() => true),
       ]);
       setData(res || { users: [], spaces: [], blocked: [] });
       setMaintenanceOn(Boolean(maint?.enabled));
+      setRegistrationsOn(regEnabled !== false);
       setMaintenanceMsg(
         maint?.message || 'The server is currently under maintenance. Please check back shortly.'
       );
@@ -96,6 +102,25 @@ export default function HostPanelPage() {
       </div>
     );
   }
+
+  const handleToggleRegistrations = async () => {
+    const next = !registrationsOn;
+    setTogglingRegistrations(true);
+    try {
+      await hostSetRegistrationsEnabled(next);
+      setRegistrationsOn(next);
+      toast(
+        next
+          ? 'New user registrations are now ON.'
+          : 'New user registrations turned OFF.',
+        next ? 'success' : 'info'
+      );
+    } catch (err) {
+      toast(err.message || 'Could not update registration setting.', 'error');
+    } finally {
+      setTogglingRegistrations(false);
+    }
+  };
 
   const handleToggleMaintenance = async (overrideEnabled = null) => {
     const next = overrideEnabled === null ? !maintenanceOn : overrideEnabled;
@@ -258,6 +283,18 @@ export default function HostPanelPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${registrationsOn ? 'btn-primary' : 'btn-danger'}`}
+            onClick={handleToggleRegistrations}
+            disabled={togglingRegistrations}
+          >
+            {togglingRegistrations
+              ? 'Updating...'
+              : registrationsOn
+              ? 'Registrations: ON'
+              : 'Registrations: OFF'}
+          </button>
           <input
             type="text"
             className="form-input"
