@@ -333,12 +333,21 @@ CREATE TABLE IF NOT EXISTS public.space_join_requests (
 
 ALTER TABLE public.space_join_requests ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Requester, space owner, or host can view join requests" ON public.space_join_requests;
 CREATE POLICY "Requester, space owner, or host can view join requests"
   ON public.space_join_requests FOR SELECT TO authenticated
   USING (
     user_id = auth.uid()
     OR public.is_space_owner(space_id, auth.uid())
     OR public.is_host()
+    OR EXISTS (
+      SELECT 1
+      FROM public.space_members sm
+      JOIN public.profiles p ON p.id = sm.user_id
+      WHERE sm.space_id = space_join_requests.space_id
+        AND sm.user_id = auth.uid()
+        AND (sm.is_verified = true OR p.is_verified = true)
+    )
   );
 
 GRANT ALL PRIVILEGES ON TABLE public.space_join_requests TO authenticated;
@@ -1591,8 +1600,19 @@ BEGIN
     RAISE EXCEPTION 'Join request not found or already handled.';
   END IF;
 
-  IF NOT (public.is_space_owner(v_req.space_id, auth.uid()) OR public.is_host()) THEN
-    RAISE EXCEPTION 'Only the Space owner or Host can approve or decline requests.';
+  IF NOT (
+    public.is_space_owner(v_req.space_id, auth.uid())
+    OR public.is_host()
+    OR EXISTS (
+      SELECT 1
+      FROM public.space_members sm
+      JOIN public.profiles p ON p.id = sm.user_id
+      WHERE sm.space_id = v_req.space_id
+        AND sm.user_id = auth.uid()
+        AND (sm.is_verified = true OR p.is_verified = true)
+    )
+  ) THEN
+    RAISE EXCEPTION 'Only the Space owner, Host, or verified members can approve or decline requests.';
   END IF;
 
   SELECT name INTO v_space_name FROM public.spaces WHERE id = v_req.space_id;

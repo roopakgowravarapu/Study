@@ -53,7 +53,7 @@ import { useRealtimeTables } from '../utils/realtime';
 
 export default function SpacePage() {
   const { spaceId } = useParams();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -160,7 +160,12 @@ export default function SpacePage() {
   );
 
   const isOwner = Boolean(space && user && space.owner_id === user.id);
-  const canApproveRequests = isOwner || isHostUser(user);
+  const myMember = members.find((m) => m.user_id === user?.id);
+  const canApproveRequests =
+    isOwner ||
+    isHostUser(user) ||
+    Boolean(myMember?.is_verified) ||
+    (Boolean(myMember) && Boolean(profile?.is_verified));
 
   const handleOpenAddFriends = async () => {
     setAddFriendsOpen(true);

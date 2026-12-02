@@ -1,50 +1,206 @@
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { BookOpen, X } from 'lucide-react';
+
 export default function VerifiedBadge({
   isOwner = false,
+  isOfficial = false,
+  username = '',
   globalVerified = false,
   spaceVerified = false,
   size = 16,
 }) {
-  if (!isOwner && !globalVerified && !spaceVerified) return null;
+  const [infoOpen, setInfoOpen] = useState(false);
 
-  const fill = isOwner ? '#E5A000' : globalVerified ? '#0095F6' : '#71717a';
-  const title = isOwner
-    ? 'StudySpace Owner'
+  const normalizedUser = String(username || '').trim().toLowerCase();
+  const isOfficialAccount =
+    Boolean(isOwner) ||
+    Boolean(isOfficial) ||
+    normalizedUser === 'studyspace' ||
+    normalizedUser === 'study_space';
+
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setInfoOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [infoOpen]);
+
+  if (!isOfficialAccount && !globalVerified && !spaceVerified) return null;
+
+  const fill = isOfficialAccount ? '#E5A000' : globalVerified ? '#0095F6' : '#71717a';
+  const showAffiliationLogo = globalVerified && !isOfficialAccount;
+
+  const title = isOfficialAccount
+    ? 'StudySpace Official Account'
     : globalVerified
-    ? 'Verified on StudySpace'
+    ? 'Verified • Affiliated with StudySpace'
     : 'Verified in this Space';
 
+  const heading = isOfficialAccount
+    ? 'StudySpace Official Account'
+    : globalVerified
+    ? 'Verified Account'
+    : 'Space Verified';
+
+  const description = isOfficialAccount
+    ? 'This is an official StudySpace account.'
+    : globalVerified
+    ? 'This account is verified because it is affiliated with StudySpace.'
+    : 'This member is verified in this Space.';
+
+  const logoBoxSize = Math.max(12, Math.round(size * 0.88));
+
+  const handleOpen = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setInfoOpen(true);
+  };
+
   return (
-    <span
-      title={title}
-      aria-label={title}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        verticalAlign: 'middle',
-        flexShrink: 0,
-        lineHeight: 0,
-      }}
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
+    <>
+      <button
+        type="button"
+        onClick={handleOpen}
+        title={title}
+        aria-label={title}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 3,
+          verticalAlign: 'middle',
+          flexShrink: 0,
+          lineHeight: 0,
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+        }}
       >
-        <path
-          d="M12 1.5L14.6 3.5L17.8 3.2L19.1 6.2L21.9 7.8L21.2 11L22.5 14L20.3 16.4L20.4 19.6L17.3 20.6L15.4 23.2L12 22.1L8.6 23.2L6.7 20.6L3.6 19.6L3.7 16.4L1.5 14L2.8 11L2.1 7.8L4.9 6.2L6.2 3.2L9.4 3.5L12 1.5Z"
-          fill={fill}
-        />
-        <path
-          d="M8.8 12.2L11 14.4L15.5 9.6"
-          stroke="#FFFFFF"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 1.5L14.6 3.5L17.8 3.2L19.1 6.2L21.9 7.8L21.2 11L22.5 14L20.3 16.4L20.4 19.6L17.3 20.6L15.4 23.2L12 22.1L8.6 23.2L6.7 20.6L3.6 19.6L3.7 16.4L1.5 14L2.8 11L2.1 7.8L4.9 6.2L6.2 3.2L9.4 3.5L12 1.5Z"
+            fill={fill}
+          />
+          <path
+            d="M8.8 12.2L11 14.4L15.5 9.6"
+            stroke="#FFFFFF"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+
+        {showAffiliationLogo && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: logoBoxSize,
+              height: logoBoxSize,
+              borderRadius: Math.max(3, Math.round(logoBoxSize * 0.25)),
+              backgroundColor: 'var(--accent, #2563eb)',
+              color: '#ffffff',
+              boxShadow: '0 0 0 1px rgba(0,0,0,0.08)',
+            }}
+          >
+            <BookOpen size={Math.max(8, Math.round(logoBoxSize * 0.68))} />
+          </span>
+        )}
+      </button>
+
+      {infoOpen &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              setInfoOpen(false);
+            }}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              backgroundColor: 'rgba(15, 23, 42, 0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: 340,
+                backgroundColor: 'var(--bg-surface, #ffffff)',
+                color: 'var(--text-primary, #0f172a)',
+                border: '1px solid var(--border, #e2e8f0)',
+                borderRadius: 14,
+                padding: 20,
+                boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: 34,
+                      height: 34,
+                      borderRadius: 9,
+                      backgroundColor: isOfficialAccount
+                        ? '#E5A000'
+                        : globalVerified
+                        ? 'var(--accent, #2563eb)'
+                        : '#71717a',
+                      color: '#ffffff',
+                    }}
+                  >
+                    <BookOpen size={18} />
+                  </span>
+                  <strong style={{ fontSize: 15 }}>{heading}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(false)}
+                  aria-label="Close"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted, #64748b)',
+                    cursor: 'pointer',
+                    padding: 4,
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                {description}
+              </p>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }
