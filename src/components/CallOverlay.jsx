@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff } from 'lucide-react';
 import { useCall } from '../context/CallContext';
+import { startIncomingRingtone, startRingbackTone, unlockCallAudio } from '../utils/callSounds';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
 
@@ -30,6 +31,21 @@ export default function CallOverlay() {
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
+
+  useEffect(() => {
+    const unlock = () => unlockCallAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  useEffect(() => {
+    if (callState === 'incoming') {
+      return startIncomingRingtone();
+    }
+    if (callState === 'outgoing') {
+      return startRingbackTone();
+    }
+  }, [callState]);
 
   useEffect(() => {
     if (localVideoRef.current && localStream) {
