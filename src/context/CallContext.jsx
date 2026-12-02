@@ -9,6 +9,7 @@ const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
     {
       urls: 'turn:openrelay.metered.ca:80',
       username: 'openrelayproject',
@@ -31,7 +32,7 @@ export function CallProvider({ children }) {
   const { user, profile } = useAuth();
   const { toast } = useToast();
 
-  const [callState, setCallState] = useState('idle'); // 'idle' | 'outgoing' | 'incoming' | 'connected'
+  const [callState, setCallState] = useState('idle'); // 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'connected'
   const [callMode, setCallMode] = useState('audio'); // 'audio' | 'video'
   const [peerUser, setPeerUser] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -45,7 +46,7 @@ export function CallProvider({ children }) {
   const remoteMediaStreamRef = useRef(null);
   const sessionChannelRef = useRef(null);
   const sessionSubscribedRef = useRef(false);
-  const queuedOutgoingIceRef = useRef([]);
+  const localIceCandidatesRef = useRef([]);
   const activeCallIdRef = useRef(null);
   const incomingOfferRef = useRef(null);
   const pendingIceRef = useRef([]);
@@ -70,7 +71,7 @@ export function CallProvider({ children }) {
       sessionChannelRef.current = null;
     }
     sessionSubscribedRef.current = false;
-    queuedOutgoingIceRef.current = [];
+    localIceCandidatesRef.current = [];
     remoteMediaStreamRef.current = null;
     activeCallIdRef.current = null;
     incomingOfferRef.current = null;
@@ -107,6 +108,18 @@ export function CallProvider({ children }) {
     });
   }, []);
 
+  const flushLocalIceToSession = useCallback((callId) => {
+    const ch = sessionChannelRef.current;
+    if (!ch || !sessionSubscribedRef.current || !user?.id) return;
+    for (const candidate of localIceCandidatesRef.current) {
+      ch.send({
+        type: 'broadcast',
+        event: 'ice-candidate',
+        payload: { from: user.id, callId, candidate },
+      }).catch(() => {});
+    }
+  }, [user?.id]);
+
   const joinCallSessionChannel = useCallback(
     (callId, onAnswer) =>
       new Promise((resolve) => {
@@ -118,7 +131,6 @@ export function CallProvider({ children }) {
           supabase.removeChannel(sessionChannelRef.current);
         }
         sessionSubscribedRef.current = false;
-        queuedOutgoingIceRef.current = [];
 
         const ch = supabase
           .channel(`call-session-${callId}`)
@@ -138,6 +150,8 @@ export function CallProvider({ children }) {
           .on('broadcast', { event: 'call-answer' }, async ({ payload }) => {
             if (!payload || payload.from === user?.id) return;
             await onAnswer?.(payload);
+            // Re-send all caller ICE candidates now that callee is definitely subscribed
+            flushLocalIceToSession(callId);
           })
           .on('broadcast', { event: 'call-end' }, ({ payload }) => {
             if (!payload || payload.from === user?.id) return;
@@ -152,25 +166,21 @@ export function CallProvider({ children }) {
           .subscribe((status) => {
             if (status === 'SUBSCRIBED') {
               sessionSubscribedRef.current = true;
-              const queued = [...queuedOutgoingIceRef.current];
-              queuedOutgoingIceRef.current = [];
-              for (const q of queued) {
-                ch.send({ type: 'broadcast', event: 'ice-candidate', payload: q }).catch(() => {});
-              }
+              flushLocalIceToSession(callId);
               resolve(ch);
             }
           });
 
         sessionChannelRef.current = ch;
-        // Safety fallback so promise never hangs indefinitely
         setTimeout(() => resolve(ch), 3000);
       }),
-    [user?.id, cleanupCall, toast]
+    [user?.id, cleanupCall, flushLocalIceToSession, toast]
   );
 
   const createPeerConnection = useCallback(
     (stream, callId) => {
       const pc = new RTCPeerConnection(ICE_SERVERS);
+      localIceCandidatesRef.current = [];
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
       const remote = new MediaStream();
@@ -186,36 +196,39 @@ export function CallProvider({ children }) {
           }
         }
         remoteMediaStreamRef.current = target;
-        // Clone into new MediaStream reference so React effects re-bind and call play()
         setRemoteStream(new MediaStream(target.getTracks()));
       };
 
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
-        const payload = {
-          from: user?.id,
-          callId,
-          candidate: event.candidate.toJSON(),
-        };
+        const jsonCand = event.candidate.toJSON();
+        localIceCandidatesRef.current.push(jsonCand);
         if (sessionChannelRef.current && sessionSubscribedRef.current) {
           sessionChannelRef.current
-            .send({ type: 'broadcast', event: 'ice-candidate', payload })
+            .send({
+              type: 'broadcast',
+              event: 'ice-candidate',
+              payload: { from: user?.id, callId, candidate: jsonCand },
+            })
             .catch(() => {});
-        } else {
-          queuedOutgoingIceRef.current.push(payload);
         }
       };
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') {
+      const markConnectedIfReady = () => {
+        if (
+          pc.connectionState === 'connected' ||
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed'
+        ) {
           setCallState('connected');
-        } else if (pc.connectionState === 'failed') {
-          if (callStateRef.current === 'connected') {
-            toast('Call connection lost.', 'info');
-            cleanupCall();
-          }
+        } else if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
+          toast('Call connection failed (network/NAT blocked).', 'error');
+          cleanupCall();
         }
       };
+
+      pc.onconnectionstatechange = markConnectedIfReady;
+      pc.oniceconnectionstatechange = markConnectedIfReady;
 
       pcRef.current = pc;
       return pc;
@@ -257,6 +270,23 @@ export function CallProvider({ children }) {
     };
   }, [user?.id, cleanupCall, sendSignalToUser, toast]);
 
+  const getMediaWithFallback = async (mode) => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: mode === 'video',
+      });
+    } catch (err) {
+      if (mode === 'video') {
+        // Fallback to audio-only if camera is busy (e.g., 2 browsers on same PC)
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        toast('Camera unavailable — joined with audio only.', 'info');
+        return audioOnly;
+      }
+      throw err;
+    }
+  };
+
   const startCall = useCallback(
     async (targetUser, mode = 'audio') => {
       if (!supabase || !user?.id || !targetUser?.id) return;
@@ -266,10 +296,7 @@ export function CallProvider({ children }) {
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: mode === 'video',
-        });
+        const stream = await getMediaWithFallback(mode);
         localStreamRef.current = stream;
         setLocalStream(stream);
 
@@ -284,8 +311,9 @@ export function CallProvider({ children }) {
         await joinCallSessionChannel(callId, async (answerPayload) => {
           if (!pcRef.current || !answerPayload?.sdp) return;
           if (pcRef.current.signalingState === 'stable') return;
+          setCallState('connecting');
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(answerPayload.sdp));
-          for (const c of pendingIceRef.current) {
+          for (const c of [...pendingIceRef.current, ...(answerPayload.candidates || [])]) {
             try {
               await pcRef.current.addIceCandidate(new RTCIceCandidate(c));
             } catch {
@@ -293,16 +321,19 @@ export function CallProvider({ children }) {
             }
           }
           pendingIceRef.current = [];
-          setCallState('connected');
         });
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
+        // Give ICE gatherer 350ms to collect host/srflx candidates to bundle inside the offer
+        await new Promise((r) => setTimeout(r, 350));
+
         sendSignalToUser(targetUser.id, 'call-offer', {
           callId,
           mode,
           sdp: pc.localDescription,
+          candidates: [...localIceCandidatesRef.current],
           fromUser: {
             id: user.id,
             nickname: profile?.nickname || profile?.username || 'Student',
@@ -338,19 +369,17 @@ export function CallProvider({ children }) {
 
     try {
       const mode = offerPayload.mode === 'video' ? 'video' : 'audio';
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: mode === 'video',
-      });
+      const stream = await getMediaWithFallback(mode);
       localStreamRef.current = stream;
       setLocalStream(stream);
+      setCallState('connecting');
 
       const callId = offerPayload.callId;
       const pc = createPeerConnection(stream, callId);
       const sessionCh = await joinCallSessionChannel(callId);
 
       await pc.setRemoteDescription(new RTCSessionDescription(offerPayload.sdp));
-      for (const c of pendingIceRef.current) {
+      for (const c of [...(offerPayload.candidates || []), ...pendingIceRef.current]) {
         try {
           await pc.addIceCandidate(new RTCIceCandidate(c));
         } catch {
@@ -362,15 +391,20 @@ export function CallProvider({ children }) {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
+      await new Promise((r) => setTimeout(r, 350));
+
       await sessionCh
         ?.send({
           type: 'broadcast',
           event: 'call-answer',
-          payload: { from: user.id, callId, sdp: pc.localDescription },
+          payload: {
+            from: user.id,
+            callId,
+            sdp: pc.localDescription,
+            candidates: [...localIceCandidatesRef.current],
+          },
         })
         .catch(() => {});
-
-      setCallState('connected');
     } catch (err) {
       cleanupCall();
       toast(

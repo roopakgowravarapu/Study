@@ -191,7 +191,11 @@ export default function CallOverlay() {
               >
                 <strong>{peerUser.nickname}</strong>
                 <span style={{ color: '#94a3b8' }}>
-                  {callState === 'outgoing' ? 'Calling...' : formatCallDuration(durationSec)}
+                  {callState === 'outgoing'
+                    ? 'Calling...'
+                    : callState === 'connecting'
+                    ? 'Connecting...'
+                    : formatCallDuration(durationSec)}
                 </span>
               </div>
             </div>
@@ -215,7 +219,11 @@ export default function CallOverlay() {
                 <VerifiedBadge profile={peerUser} size={16} />
               </div>
               <div style={{ fontSize: 13.5, color: '#94a3b8' }}>
-                {callState === 'outgoing' ? 'Calling...' : formatCallDuration(durationSec)}
+                {callState === 'outgoing'
+                  ? 'Calling...'
+                  : callState === 'connecting'
+                  ? 'Connecting...'
+                  : formatCallDuration(durationSec)}
               </div>
             </div>
           )}
