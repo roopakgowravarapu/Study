@@ -17,14 +17,6 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState([]);
-  const [onlineUsersMap, setOnlineUsersMap] = useState({});
-  const presenceChannelRef = useRef(null);
-  const presenceActivityRef = useRef({
-    path: '/',
-    page_label: 'StudySpace',
-    scroll_pct: 0,
-    scroll_y: 0,
-  });
 
   const applyTheme = useCallback((theme) => {
     const t = theme === 'dark' ? 'dark' : 'light';
@@ -165,12 +157,10 @@ export function AuthProvider({ children }) {
     };
   }, [user?.id, applyTheme]);
 
-  // Global Supabase Realtime Presence (Host-only visibility for active user count, route & scroll)
+  // Global Supabase Realtime Presence (Host-only visibility for active user count)
   useEffect(() => {
     if (!supabase || !user?.id) {
       setOnlineUserIds([]);
-      setOnlineUsersMap({});
-      presenceChannelRef.current = null;
       return;
     }
     const isHost = isHostUser(user);
@@ -180,50 +170,24 @@ export function AuthProvider({ children }) {
 
     if (isHost) {
       presenceChannel.on('presence', { event: 'sync' }, () => {
-        const state = presenceChannel.presenceState() || {};
-        setOnlineUserIds(Object.keys(state));
-        const nextMap = {};
-        for (const [uid, metas] of Object.entries(state)) {
-          if (Array.isArray(metas) && metas.length > 0) {
-            nextMap[uid] = metas[metas.length - 1];
-          }
-        }
-        setOnlineUsersMap(nextMap);
+        const state = presenceChannel.presenceState();
+        setOnlineUserIds(Object.keys(state || {}));
       });
     }
 
     presenceChannel.subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
-        presenceChannelRef.current = presenceChannel;
         await presenceChannel.track({
           user_id: user.id,
           online_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          ...presenceActivityRef.current,
         });
       }
     });
 
     return () => {
-      presenceChannelRef.current = null;
       supabase.removeChannel(presenceChannel);
     };
   }, [user]);
-
-  const updatePresenceActivity = useCallback(
-    (partial) => {
-      presenceActivityRef.current = { ...presenceActivityRef.current, ...partial };
-      const ch = presenceChannelRef.current;
-      if (!ch || !user?.id) return;
-      ch.track({
-        user_id: user.id,
-        online_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        ...presenceActivityRef.current,
-      }).catch(() => {});
-    },
-    [user?.id]
-  );
 
   // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
   useEffect(() => {
@@ -330,9 +294,7 @@ export function AuthProvider({ children }) {
         updatePassword,
         isPasswordRecovery,
         onlineUserIds,
-        onlineUsersMap,
         onlineCount: onlineUserIds.length,
-        updatePresenceActivity,
         refreshProfile,
         applyTheme,
       }}
