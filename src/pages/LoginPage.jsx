@@ -129,7 +129,13 @@ export default function LoginPage() {
           <button
             type="submit"
             className="btn btn-primary"
-            style={{ width: '100%', padding: '10px 14px' }}
+            style={{
+              width: '100%',
+              padding: '10px 14px',
+              backgroundColor: '#22c55e',
+              borderColor: '#22c55e',
+              color: '#ffffff',
+            }}
             disabled={submitting || !isSupabaseConfigured}
           >
             {submitting ? 'Signing in...' : 'Sign In'}
