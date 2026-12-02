@@ -129,16 +129,24 @@ Deno.serve(async (req) => {
 
       const refreshTokenToStore = tokenJson.refresh_token || existing?.refresh_token || null;
 
-      const { error: upsertErr } = await admin.from('user_google_tokens').upsert(
-        {
-          user_id: user.id,
-          access_token: tokenJson.access_token,
-          refresh_token: refreshTokenToStore,
-          expires_at: expiresAt,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
+      const payload = {
+        user_id: user.id,
+        access_token: tokenJson.access_token,
+        refresh_token: refreshTokenToStore,
+        expires_at: expiresAt,
+        updated_at: new Date().toISOString(),
+      };
+
+      let { error: upsertErr } = await admin
+        .from('user_google_tokens')
+        .upsert(payload, { onConflict: 'user_id' });
+
+      if (upsertErr) {
+        const retry = await userClient
+          .from('user_google_tokens')
+          .upsert(payload, { onConflict: 'user_id' });
+        upsertErr = retry.error;
+      }
 
       if (upsertErr) {
         return new Response(
@@ -158,11 +166,21 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'refresh' || action === 'session') {
-      const { data: row, error: selectErr } = await admin
+      let { data: row, error: selectErr } = await admin
         .from('user_google_tokens')
         .select('*')
         .eq('user_id', user.id)
         .maybeSingle();
+
+      if (selectErr) {
+        const retry = await userClient
+          .from('user_google_tokens')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        row = retry.data;
+        selectErr = retry.error;
+      }
 
       if (selectErr) {
         return new Response(JSON.stringify({ error: selectErr.message }), {
@@ -228,15 +246,22 @@ Deno.serve(async (req) => {
         Date.now() + Number(refreshJson.expires_in || 3600) * 1000
       ).toISOString();
 
-      await admin
+      const updatePayload = {
+        access_token: refreshJson.access_token,
+        refresh_token: refreshJson.refresh_token || row.refresh_token,
+        expires_at: newExpiresAt,
+        updated_at: new Date().toISOString(),
+      };
+      const { error: updErr } = await admin
         .from('user_google_tokens')
-        .update({
-          access_token: refreshJson.access_token,
-          refresh_token: refreshJson.refresh_token || row.refresh_token,
-          expires_at: newExpiresAt,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq('user_id', user.id);
+      if (updErr) {
+        await userClient
+          .from('user_google_tokens')
+          .update(updatePayload)
+          .eq('user_id', user.id);
+      }
 
       return new Response(
         JSON.stringify({

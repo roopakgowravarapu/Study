@@ -244,7 +244,7 @@ CREATE POLICY "Users can manage own google tokens"
   ON public.user_google_tokens FOR ALL TO authenticated
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
-GRANT ALL PRIVILEGES ON TABLE public.user_google_tokens TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.user_google_tokens TO authenticated, service_role;
 
 -- Semester Exam Countdowns inside Spaces (optionally shown on Dashboard too)
 CREATE TABLE IF NOT EXISTS public.space_exam_countdowns (
@@ -869,30 +869,9 @@ CREATE POLICY "Users can view own sent or received friend requests"
   ON public.friend_requests FOR SELECT TO authenticated
   USING (sender_id = auth.uid() OR receiver_id = auth.uid());
 
-DROP POLICY IF EXISTS "Users can send friend requests" ON public.friend_requests;
 CREATE POLICY "Users can send friend requests"
   ON public.friend_requests FOR INSERT TO authenticated
-  WITH CHECK (
-    sender_id = auth.uid()
-    AND receiver_id <> auth.uid()
-    AND (
-      NOT EXISTS (
-        SELECT 1 FROM public.profiles rp
-        WHERE rp.id = receiver_id
-          AND (rp.is_platform_owner = true OR lower(rp.username) IN ('studyspace', 'study_space'))
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.profiles sp
-        WHERE sp.id = auth.uid()
-          AND (sp.is_verified = true OR sp.is_platform_owner = true)
-      )
-      OR EXISTS (
-        SELECT 1 FROM public.space_members sm
-        WHERE sm.user_id = auth.uid()
-          AND sm.is_verified = true
-      )
-    )
-  );
+  WITH CHECK (sender_id = auth.uid() AND receiver_id <> auth.uid());
 
 CREATE POLICY "Receivers can update friend requests"
   ON public.friend_requests FOR UPDATE TO authenticated
@@ -1726,25 +1705,6 @@ BEGIN
 
   IF p_receiver_id = v_sender_id THEN
     RAISE EXCEPTION 'You cannot message yourself.';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.profiles rp
-    WHERE rp.id = p_receiver_id
-      AND (rp.is_platform_owner = true OR lower(rp.username) IN ('studyspace', 'study_space'))
-  ) AND NOT (
-    EXISTS (
-      SELECT 1 FROM public.profiles sp
-      WHERE sp.id = v_sender_id
-        AND (sp.is_verified = true OR sp.is_platform_owner = true)
-    )
-    OR EXISTS (
-      SELECT 1 FROM public.space_members sm
-      WHERE sm.user_id = v_sender_id
-        AND sm.is_verified = true
-    )
-  ) THEN
-    RAISE EXCEPTION 'Only verified users can message the official StudySpace account.';
   END IF;
 
   IF EXISTS (
