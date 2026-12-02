@@ -7,6 +7,7 @@ const TOKEN_EXP_KEY = 'studyspace_google_token_exp';
 const CONNECTED_FLAG_KEY = 'studyspace_google_was_connected';
 const OAUTH_PENDING_KEY = 'studyspace_google_oauth_pending';
 const REOPEN_MODAL_KEY = 'studyspace_google_reopen_modal';
+const OAUTH_ERROR_KEY = 'studyspace_google_oauth_error';
 const SCOPE_VER_KEY = 'studyspace_google_scope_v';
 const SCOPE_VERSION = 'v2-announcements';
 
@@ -211,18 +212,21 @@ export async function consumePendingClassroomOAuthCallback() {
 
     if (oauthError) {
       const msg = searchParams.get('error_description') || oauthError;
+      sessionStorage.setItem(OAUTH_ERROR_KEY, msg);
       sessionStorage.setItem(REOPEN_MODAL_KEY, pending?.modalContext || 'default');
       window.dispatchEvent(new CustomEvent('studyspace:classroom-error', { detail: msg }));
       return { error: msg };
     }
 
     try {
+      sessionStorage.removeItem(OAUTH_ERROR_KEY);
       const exchanged = await exchangeClassroomCodeViaBackend(code, redirectUri);
       sessionStorage.setItem(REOPEN_MODAL_KEY, pending?.modalContext || 'default');
       window.dispatchEvent(new CustomEvent('studyspace:classroom-connected', { detail: exchanged }));
       return exchanged;
     } catch (err) {
       const msg = err?.message || 'Failed to complete Google Classroom login.';
+      sessionStorage.setItem(OAUTH_ERROR_KEY, msg);
       sessionStorage.setItem(REOPEN_MODAL_KEY, pending?.modalContext || 'default');
       window.dispatchEvent(new CustomEvent('studyspace:classroom-error', { detail: msg }));
       return { error: msg };
@@ -230,6 +234,23 @@ export async function consumePendingClassroomOAuthCallback() {
   })();
 
   return inflightCallbackPromise;
+}
+
+export async function waitForPendingClassroomOAuth() {
+  if (inflightCallbackPromise) {
+    try {
+      await inflightCallbackPromise;
+    } catch {
+      // handled via OAUTH_ERROR_KEY
+    }
+  }
+}
+
+export function takeClassroomOAuthError() {
+  if (typeof window === 'undefined') return '';
+  const val = sessionStorage.getItem(OAUTH_ERROR_KEY) || '';
+  if (val) sessionStorage.removeItem(OAUTH_ERROR_KEY);
+  return val;
 }
 
 export function takeClassroomReopenFlag() {

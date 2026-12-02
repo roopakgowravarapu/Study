@@ -21,6 +21,8 @@ import {
   startClassroomOAuthRedirect,
   getStoredClassroomToken,
   clearStoredClassroomToken,
+  waitForPendingClassroomOAuth,
+  takeClassroomOAuthError,
 } from '../utils/classroomSession';
 import { supabase } from '../supabase/client';
 
@@ -206,6 +208,11 @@ export default function GoogleClassroomImportModal({
     setError('');
 
     const initLoad = async () => {
+      await waitForPendingClassroomOAuth();
+      const pendingErr = takeClassroomOAuthError();
+      if (pendingErr) {
+        setError(pendingErr);
+      }
       let token = accessToken;
       if (!token) {
         const stored = getStoredClassroomToken();
@@ -267,10 +274,10 @@ export default function GoogleClassroomImportModal({
 
   const handleSwitchAccount = () => {
     clearStoredClassroomToken();
-    supabase?.functions?.invoke('google-classroom-oauth', { body: { action: 'disconnect' } }).catch(() => {});
+    supabase?.functions?.invoke('google-classroom-oauth', { body: { action: 'disconnect' } }).catch(() => { });
     if (window.google?.accounts?.oauth2 && accessToken) {
       try {
-        window.google.accounts.oauth2.revoke(accessToken, () => {});
+        window.google.accounts.oauth2.revoke(accessToken, () => { });
       } catch {
         // Ignore revoke error
       }
@@ -390,8 +397,8 @@ export default function GoogleClassroomImportModal({
       if (matRes.status === 401 || annRes.status === 401 || annRes.status === 403) {
         throw new Error(
           annJson?.error?.message ||
-            matJson?.error?.message ||
-            'Permission needed for Announcements. Please click "Switch Account" to reconnect.'
+          matJson?.error?.message ||
+          'Permission needed for Announcements. Please click "Switch Account" to reconnect.'
         );
       }
 
