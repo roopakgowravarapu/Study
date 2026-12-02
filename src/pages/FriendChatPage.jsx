@@ -603,6 +603,22 @@ export default function FriendChatPage() {
                       );
                     })
                   )}
+                  {otherTyping && (
+                    <div className="chat-row theirs">
+                      <Avatar
+                        src={selectedUser.avatar_url}
+                        name={selectedUser.nickname}
+                        size={28}
+                      />
+                      <div className="chat-bubble" style={{ padding: '10px 14px' }}>
+                        <div className="typing-dots" aria-label="typing">
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div ref={bottomRef} />
                 </div>
 

@@ -29,10 +29,14 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
   const [gifOpen, setGifOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [typingUsers, setTypingUsers] = useState({});
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const messagesBoxRef = useRef(null);
   const initialScrolledRef = useRef(false);
+  const typingChannelRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
+  const typingTimersRef = useRef({});
 
   const scrollToBottom = useCallback((instant = false) => {
     requestAnimationFrame(() => {
@@ -110,8 +114,65 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
     };
   }, [spaceId, loadMessages]);
 
+  useEffect(() => {
+    setTypingUsers({});
+    if (!supabase || !spaceId || !user) return;
+    const ch = supabase
+      .channel(`typing-space-${spaceId}`)
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!payload?.user_id || payload.user_id === user.id) return;
+        const uid = payload.user_id;
+        if (typingTimersRef.current[uid]) clearTimeout(typingTimersRef.current[uid]);
+        if (payload.typing) {
+          setTypingUsers((prev) => ({ ...prev, [uid]: payload.nickname || 'Someone' }));
+          typingTimersRef.current[uid] = setTimeout(() => {
+            setTypingUsers((prev) => {
+              const next = { ...prev };
+              delete next[uid];
+              return next;
+            });
+          }, 3500);
+        } else {
+          setTypingUsers((prev) => {
+            const next = { ...prev };
+            delete next[uid];
+            return next;
+          });
+        }
+      })
+      .subscribe();
+    typingChannelRef.current = ch;
+    return () => {
+      Object.values(typingTimersRef.current).forEach(clearTimeout);
+      typingTimersRef.current = {};
+      typingChannelRef.current = null;
+      supabase.removeChannel(ch);
+    };
+  }, [spaceId, user]);
+
+  const notifyTyping = useCallback(
+    (isTyping) => {
+      const ch = typingChannelRef.current;
+      if (!ch || !user) return;
+      const now = Date.now();
+      if (isTyping && now - lastTypingSentRef.current < 1200) return;
+      lastTypingSentRef.current = isTyping ? now : 0;
+      ch.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: {
+          user_id: user.id,
+          nickname: profile?.nickname || profile?.username || 'Member',
+          typing: isTyping,
+        },
+      }).catch(() => {});
+    },
+    [user, profile]
+  );
+
   const handleTextChange = (val) => {
     setText(val);
+    notifyTyping(Boolean(val.trim()));
     const match = val.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
     setMentionQuery(match ? match[1].toLowerCase() : null);
   };
@@ -169,6 +230,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
       if (!overrideContent) {
         setText('');
         setMentionQuery(null);
+        notifyTyping(false);
       }
       setGifOpen(false);
     } catch (err) {
@@ -258,6 +320,21 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
               </div>
             );
           })
+        )}
+        {Object.keys(typingUsers).length > 0 && (
+          <div className="chat-row theirs">
+            <div className="chat-bubble" style={{ padding: '8px 14px' }}>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
+                {Object.values(typingUsers).slice(0, 2).join(', ')}{' '}
+                {Object.keys(typingUsers).length === 1 ? 'is' : 'are'} typing
+              </div>
+              <div className="typing-dots" aria-label="typing">
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+              </div>
+            </div>
+          </div>
         )}
         <div ref={bottomRef} />
       </div>

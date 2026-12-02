@@ -87,7 +87,7 @@ export default function DirectChatModal({
     if (!isOpen || !supabase || !user || !targetUser) return;
     const roomId = [user.id, targetUser.id].sort().join('-');
     const ch = supabase
-      .channel(`typing-dm-modal-${roomId}`)
+      .channel(`typing-dm-${roomId}`)
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (payload?.user_id !== targetUser.id) return;
         const isTyping = Boolean(payload.typing);
@@ -280,6 +280,18 @@ export default function DirectChatModal({
                 </div>
               );
             })
+          )}
+          {otherTyping && (
+            <div className="chat-row theirs">
+              <Avatar src={targetUser.avatar_url} name={targetUser.nickname} size={28} />
+              <div className="chat-bubble" style={{ padding: '10px 14px' }}>
+                <div className="typing-dots" aria-label="typing">
+                  <span className="typing-dot" />
+                  <span className="typing-dot" />
+                  <span className="typing-dot" />
+                </div>
+              </div>
+            </div>
           )}
           <div ref={bottomRef} />
         </div>
