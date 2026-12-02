@@ -49,7 +49,40 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
     const body = await req.json();
-    const { action, code, redirect_uri } = body;
+    const { action, code, redirect_uri, scope, state } = body;
+
+    if (action === 'login') {
+      if (!redirect_uri) {
+        return new Response(JSON.stringify({ error: 'Missing redirect_uri' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const params = new URLSearchParams({
+        client_id: googleClientId,
+        redirect_uri,
+        response_type: 'code',
+        scope:
+          scope ||
+          [
+            'https://www.googleapis.com/auth/classroom.courses.readonly',
+            'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly',
+            'https://www.googleapis.com/auth/classroom.announcements.readonly',
+            'https://www.googleapis.com/auth/drive.readonly',
+          ].join(' '),
+        access_type: 'offline',
+        prompt: 'consent',
+        include_granted_scopes: 'true',
+      });
+      if (state) params.set('state', state);
+
+      return new Response(
+        JSON.stringify({
+          url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     if (action === 'disconnect') {
       await admin.from('user_google_tokens').delete().eq('user_id', user.id);

@@ -4,6 +4,7 @@ import { getLocalCached, setLocalCached } from '../utils/cache';
 import {
   isClassroomTokenExpiringSoon,
   refreshClassroomSessionViaBackend,
+  consumePendingClassroomOAuthCallback,
 } from '../utils/classroomSession';
 
 const AuthContext = createContext(null);
@@ -153,6 +154,7 @@ export function AuthProvider({ children }) {
   // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
   useEffect(() => {
     if (!supabase || !user?.id) return;
+    consumePendingClassroomOAuthCallback();
     if (localStorage.getItem('studyspace_google_was_connected') === 'true' && isClassroomTokenExpiringSoon()) {
       refreshClassroomSessionViaBackend(false);
     }

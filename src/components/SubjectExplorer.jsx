@@ -57,6 +57,7 @@ import {
 import { getBannerUrl } from '../utils/banners';
 import { getCached } from '../utils/cache';
 import { useRealtimeTables } from '../utils/realtime';
+import { takeClassroomReopenFlag } from '../utils/classroomSession';
 
 export default function SubjectExplorer({ subjectId, spaceContext = null, memberContext = null }) {
   const { user } = useAuth();
@@ -97,7 +98,25 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
 
   const [editSubjectOpen, setEditSubjectOpen] = useState(false);
   const [shareSubjectOpen, setShareSubjectOpen] = useState(false);
-  const [classroomImportOpen, setClassroomImportOpen] = useState(false);
+  const [classroomImportOpen, setClassroomImportOpen] = useState(() => {
+    const flag = takeClassroomReopenFlag();
+    return flag === `subject:${subjectId}`;
+  });
+
+  useEffect(() => {
+    const onOAuthDone = () => {
+      const flag = takeClassroomReopenFlag();
+      if (flag === `subject:${subjectId}`) {
+        setClassroomImportOpen(true);
+      }
+    };
+    window.addEventListener('studyspace:classroom-connected', onOAuthDone);
+    window.addEventListener('studyspace:classroom-error', onOAuthDone);
+    return () => {
+      window.removeEventListener('studyspace:classroom-connected', onOAuthDone);
+      window.removeEventListener('studyspace:classroom-error', onOAuthDone);
+    };
+  }, [subjectId]);
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
   const [detailResource, setDetailResource] = useState(null);
   const [selectedResourceIds, setSelectedResourceIds] = useState(new Set());

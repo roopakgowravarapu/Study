@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
+import { takeClassroomReopenFlag } from '../utils/classroomSession';
 import Modal from './Modal';
 import VerifiedBadge from './VerifiedBadge';
 import GoogleClassroomImportModal from './GoogleClassroomImportModal';
@@ -75,7 +76,25 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [renamingResource, setRenamingResource] = useState(null);
   const [resourceNameInput, setResourceNameInput] = useState('');
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
-  const [classroomImportOpen, setClassroomImportOpen] = useState(false);
+  const [classroomImportOpen, setClassroomImportOpen] = useState(() => {
+    const flag = takeClassroomReopenFlag();
+    return flag === 'space-common';
+  });
+
+  useEffect(() => {
+    const onOAuthDone = () => {
+      const flag = takeClassroomReopenFlag();
+      if (flag === 'space-common') {
+        setClassroomImportOpen(true);
+      }
+    };
+    window.addEventListener('studyspace:classroom-connected', onOAuthDone);
+    window.addEventListener('studyspace:classroom-error', onOAuthDone);
+    return () => {
+      window.removeEventListener('studyspace:classroom-connected', onOAuthDone);
+      window.removeEventListener('studyspace:classroom-error', onOAuthDone);
+    };
+  }, []);
   const [selectedResourceIds, setSelectedResourceIds] = useState(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
