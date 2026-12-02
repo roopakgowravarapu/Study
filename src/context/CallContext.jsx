@@ -47,6 +47,7 @@ export function CallProvider({ children }) {
   const activeRoomIdRef = useRef(null);
   const incomingInviteRef = useRef(null);
   const peersMapRef = useRef(new Map()); // peerId -> { pc, user, stream, pendingIce: [], localIce: [] }
+  const orphanIceRef = useRef(new Map()); // peerId -> candidate[]
   const callStateRef = useRef('idle');
   callStateRef.current = callState;
 
@@ -84,6 +85,7 @@ export function CallProvider({ children }) {
       }
     }
     peersMapRef.current.clear();
+    orphanIceRef.current.clear();
 
     if (roomChannelRef.current && supabase) {
       supabase.removeChannel(roomChannelRef.current);
@@ -139,11 +141,13 @@ export function CallProvider({ children }) {
       }
 
       const remoteStream = new MediaStream();
+      const bufferedOrphans = orphanIceRef.current.get(remoteUser.id) || [];
+      orphanIceRef.current.delete(remoteUser.id);
       const entry = {
         pc,
         user: remoteUser,
         stream: remoteStream,
-        pendingIce: [],
+        pendingIce: [...bufferedOrphans],
         localIce: [],
       };
       peersMapRef.current.set(remoteUser.id, entry);
@@ -274,7 +278,12 @@ export function CallProvider({ children }) {
           .on('broadcast', { event: 'room-ice' }, async ({ payload }) => {
             if (!payload || payload.to !== user?.id || !payload.from || !payload.candidate) return;
             const entry = peersMapRef.current.get(payload.from);
-            if (!entry) return;
+            if (!entry) {
+              const prev = orphanIceRef.current.get(payload.from) || [];
+              prev.push(payload.candidate);
+              orphanIceRef.current.set(payload.from, prev);
+              return;
+            }
             if (entry.pc.remoteDescription) {
               try {
                 await entry.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));

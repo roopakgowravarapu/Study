@@ -48,6 +48,7 @@ function RemotePeerMedia({ peer, callMode }) {
         <video
           ref={videoRef}
           autoPlay
+          muted
           playsInline
           style={{ width: '100%', height: '100%', objectFit: 'cover', minHeight: 220 }}
         />
