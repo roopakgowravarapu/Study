@@ -1,13 +1,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, UserPlus, Check, X } from 'lucide-react';
 import { supabase } from '../supabase/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { respondSpaceJoinRequest } from '../services/spacesService';
 import { isGifMessage } from './GifPicker';
 import VerifiedBadge from './VerifiedBadge';
 
 export default function ChatPopupNotifier() {
   const { user, profile } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
   const [popups, setPopups] = useState([]);
   const prevGlobalVerifiedRef = useRef(Boolean(profile?.is_verified));
@@ -156,12 +159,59 @@ export default function ChatPopupNotifier() {
       )
       .subscribe();
 
+    const joinReqChannel = supabase
+      .channel(`popup-join-req-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'space_join_requests',
+        },
+        async (payload) => {
+          const req = payload.new;
+          if (!req || req.user_id === user.id) return;
+          const [{ data: requester }, { data: sp }] = await Promise.all([
+            supabase.from('profiles').select('nickname, username').eq('id', req.user_id).single(),
+            supabase.from('spaces').select('name').eq('id', req.space_id).single(),
+          ]);
+          pushPopup({
+            kind: 'join-request',
+            requestId: req.id,
+            spaceId: req.space_id,
+            title: requester?.nickname || requester?.username || 'Student',
+            subtitle: sp?.name || 'Space Join Request',
+            text: `Requested to join ${sp?.name || 'your Space'}`,
+            link: `/space/${req.space_id}`,
+            durationMs: 12000,
+          });
+        }
+      )
+      .subscribe();
+
     return () => {
       supabase.removeChannel(dmChannel);
       supabase.removeChannel(spaceChannel);
       supabase.removeChannel(badgeChannel);
+      supabase.removeChannel(joinReqChannel);
     };
   }, [user, pushPopup]);
+
+  const handleJoinReqAction = async (e, popup, accept) => {
+    e.stopPropagation();
+    setPopups((prev) => prev.filter((item) => item.id !== popup.id));
+    try {
+      await respondSpaceJoinRequest(popup.requestId, accept);
+      toast(
+        accept
+          ? `Accepted ${popup.title} into ${popup.subtitle}.`
+          : `Declined ${popup.title}'s request.`,
+        accept ? 'success' : 'info'
+      );
+    } catch (err) {
+      toast(err.message || 'Could not process join request.', 'error');
+    }
+  };
 
   if (popups.length === 0) return null;
 
@@ -181,6 +231,8 @@ export default function ChatPopupNotifier() {
               <VerifiedBadge globalVerified size={18} />
             ) : p.kind === 'verified-space' ? (
               <VerifiedBadge spaceVerified size={18} />
+            ) : p.kind === 'join-request' ? (
+              <UserPlus size={15} />
             ) : (
               <MessageSquare size={15} />
             )}
@@ -201,6 +253,24 @@ export default function ChatPopupNotifier() {
             >
               {p.text}
             </div>
+            {p.kind === 'join-request' && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={(e) => handleJoinReqAction(e, p, true)}
+                >
+                  <Check size={12} /> Accept
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={(e) => handleJoinReqAction(e, p, false)}
+                >
+                  <X size={12} /> Decline
+                </button>
+              </div>
+            )}
           </div>
         </div>
       ))}
