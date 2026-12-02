@@ -155,7 +155,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!supabase || !user?.id) return;
     consumePendingClassroomOAuthCallback();
-    if (localStorage.getItem('studyspace_google_was_connected') === 'true' && isClassroomTokenExpiringSoon()) {
+    if (isClassroomTokenExpiringSoon()) {
       refreshClassroomSessionViaBackend(false);
     }
     const timer = setInterval(() => {

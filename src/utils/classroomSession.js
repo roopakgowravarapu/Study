@@ -68,7 +68,8 @@ export async function refreshClassroomSessionViaBackend(forceRefresh = false) {
       });
       if (error) {
         console.warn('[ClassroomSession] Backend refresh error:', error);
-        return null;
+        // Transient/network/5xx error: preserve existing stored token
+        return getStoredClassroomToken().token || null;
       }
       if (data?.error === 'invalid_grant') {
         clearStoredClassroomToken();
@@ -202,6 +203,11 @@ export async function consumePendingClassroomOAuthCallback() {
     const returnHash = pending?.returnHash || window.location.hash || '#/dashboard';
     const redirectUri = pending?.redirectUri || getClassroomRedirectUri();
     window.history.replaceState(null, '', `${window.location.pathname}${returnHash}`);
+    if (window.location.hash !== returnHash) {
+      window.location.hash = returnHash;
+    } else {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
 
     if (oauthError) {
       const msg = searchParams.get('error_description') || oauthError;

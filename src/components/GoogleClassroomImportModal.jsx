@@ -218,11 +218,7 @@ export default function GoogleClassroomImportModal({
           setAccessToken(stored.token);
         }
       }
-      if (
-        !token &&
-        localStorage.getItem(CONNECTED_FLAG_KEY) === 'true' &&
-        localStorage.getItem(SCOPE_VER_KEY) === SCOPE_VERSION
-      ) {
+      if (!token) {
         setLoading(true);
         token = await requestSilentRefresh();
         if (!token) {
