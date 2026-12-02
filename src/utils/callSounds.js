@@ -53,3 +53,30 @@ export function startIncomingRingtone() {
   const id = setInterval(ringOnce, 2000);
   return () => clearInterval(id);
 }
+
+export function playMessageChime() {
+  playToneBurst([587.33, 880], 0.22, 0.07);
+}
+
+export function requestBrowserNotificationPermission() {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+export function showBrowserNotification({ title, body, tag, onClick }) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return null;
+  if (Notification.permission !== 'granted') return null;
+  try {
+    const notif = new Notification(title, { body, tag });
+    notif.onclick = () => {
+      window.focus();
+      notif.close();
+      onClick?.();
+    };
+    return notif;
+  } catch {
+    return null;
+  }
+}

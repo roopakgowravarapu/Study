@@ -2,8 +2,10 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback } f
 import { supabase } from '../supabase/client';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
+import { showBrowserNotification, requestBrowserNotificationPermission } from '../utils/callSounds';
 
 const CallContext = createContext(null);
+const ACTIVE_CALL_STORAGE_KEY = 'studyspace_active_call';
 
 const ICE_SERVERS = {
   iceServers: [
@@ -72,7 +74,14 @@ export function CallProvider({ children }) {
     setRemotePeers(list);
   }, []);
 
-  const cleanupCall = useCallback(() => {
+  const cleanupCall = useCallback((clearPersisted = true) => {
+    if (clearPersisted) {
+      try {
+        sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
@@ -344,6 +353,11 @@ export function CallProvider({ children }) {
         setPeerUser(payload.fromUser);
         setCallMode(payload.mode === 'video' ? 'video' : 'audio');
         setCallState('incoming');
+        showBrowserNotification({
+          title: `${payload.fromUser?.nickname || 'Someone'} is calling...`,
+          body: `Incoming ${payload.mode === 'video' ? 'video' : 'voice'} call on StudySpace`,
+          tag: `call-${payload.roomId}`,
+        });
       })
       .on('broadcast', { event: 'call-decline' }, ({ payload }) => {
         if (payload?.roomId === activeRoomIdRef.current && peersMapRef.current.size === 0) {
@@ -400,6 +414,11 @@ export function CallProvider({ children }) {
         setPeerUser(targetUser);
         setCallMode(mode);
         setCallState('outgoing');
+        requestBrowserNotificationPermission();
+        sessionStorage.setItem(
+          ACTIVE_CALL_STORAGE_KEY,
+          JSON.stringify({ roomId, mode, peerUser: targetUser, savedAt: Date.now() })
+        );
 
         await joinRoomChannel(roomId);
 
@@ -446,6 +465,16 @@ export function CallProvider({ children }) {
       localStreamRef.current = stream;
       setLocalStream(stream);
       setCallState('connecting');
+      requestBrowserNotificationPermission();
+      sessionStorage.setItem(
+        ACTIVE_CALL_STORAGE_KEY,
+        JSON.stringify({
+          roomId: invite.roomId,
+          mode,
+          peerUser: invite.fromUser,
+          savedAt: Date.now(),
+        })
+      );
 
       const ch = await joinRoomChannel(invite.roomId);
       await ch
@@ -507,7 +536,55 @@ export function CallProvider({ children }) {
     setCameraOff(next);
   }, [cameraOff]);
 
-  useEffect(() => cleanupCall, [cleanupCall]);
+  // Auto-rejoin active call room if the user refreshed the browser mid-call
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(ACTIVE_CALL_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (!raw) return;
+
+    let saved = null;
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+      sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY);
+      return;
+    }
+    if (!saved?.roomId || Date.now() - (saved.savedAt || 0) > 2 * 60 * 60 * 1000) {
+      sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY);
+      return;
+    }
+
+    (async () => {
+      try {
+        const mode = saved.mode === 'video' ? 'video' : 'audio';
+        const stream = await getMediaWithFallback(mode);
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        activeRoomIdRef.current = saved.roomId;
+        setPeerUser(saved.peerUser || { nickname: 'Call' });
+        setCallMode(mode);
+        setCallState('connecting');
+
+        const ch = await joinRoomChannel(saved.roomId);
+        await ch
+          ?.send({
+            type: 'broadcast',
+            event: 'room-join',
+            payload: { roomId: saved.roomId, user: mySummary() },
+          })
+          .catch(() => {});
+      } catch {
+        cleanupCall(true);
+      }
+    })();
+  }, [user?.id, joinRoomChannel, mySummary, cleanupCall]);
+
+  useEffect(() => () => cleanupCall(false), [cleanupCall]);
 
   return (
     <CallContext.Provider

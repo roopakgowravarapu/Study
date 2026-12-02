@@ -7,6 +7,12 @@ import { useToast } from '../context/ToastContext';
 import { respondSpaceJoinRequest } from '../services/spacesService';
 import { isGifMessage } from './GifPicker';
 import VerifiedBadge from './VerifiedBadge';
+import {
+  playMessageChime,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+  unlockCallAudio,
+} from '../utils/callSounds';
 
 export default function ChatPopupNotifier() {
   const { user, profile } = useAuth();
@@ -20,13 +26,33 @@ export default function ChatPopupNotifier() {
     prevGlobalVerifiedRef.current = Boolean(profile?.is_verified);
   }, [profile?.is_verified]);
 
+  useEffect(() => {
+    const onInteract = () => {
+      unlockCallAudio();
+      requestBrowserNotificationPermission();
+    };
+    window.addEventListener('pointerdown', onInteract, { once: true });
+    return () => window.removeEventListener('pointerdown', onInteract);
+  }, []);
+
   const pushPopup = useCallback((popup) => {
     const id = `${Date.now()}-${Math.random()}`;
     setPopups((prev) => [...prev, { ...popup, id }]);
+    if (popup.kind === 'chat' || popup.kind === 'join-request') {
+      playMessageChime();
+      if (document.hidden) {
+        showBrowserNotification({
+          title: `${popup.title} • ${popup.subtitle}`,
+          body: popup.text,
+          tag: `msg-${popup.link}`,
+          onClick: () => navigate(popup.link),
+        });
+      }
+    }
     setTimeout(() => {
       setPopups((prev) => prev.filter((p) => p.id !== id));
     }, popup.durationMs || 3000);
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
     if (!supabase || !user) return;
