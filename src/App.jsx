@@ -2,8 +2,10 @@ import { Suspense, lazy, useEffect } from 'react';
 import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { CallProvider } from './context/CallContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import MaintenanceGate from './components/MaintenanceGate';
+import CallOverlay from './components/CallOverlay';
 import AppLayout from './layouts/AppLayout';
 
 import LoginPage from './pages/LoginPage';
@@ -51,10 +53,12 @@ export default function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <HashRouter>
-          <PasswordRecoveryRedirect />
-          <MaintenanceGate>
-            <Suspense fallback={<PageFallback />}>
+        <CallProvider>
+          <HashRouter>
+            <PasswordRecoveryRedirect />
+            <MaintenanceGate>
+              <CallOverlay />
+              <Suspense fallback={<PageFallback />}>
             <Routes>
               {/* Public Auth Routes */}
               <Route path="/login" element={<LoginPage />} />
@@ -94,6 +98,7 @@ export default function App() {
           </Suspense>
           </MaintenanceGate>
         </HashRouter>
+        </CallProvider>
       </ToastProvider>
     </AuthProvider>
   );

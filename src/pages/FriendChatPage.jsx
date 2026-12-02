@@ -12,9 +12,12 @@ import {
   Unlock,
   ArrowDown,
   CheckCheck,
+  Phone,
+  Video,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useCall } from '../context/CallContext';
 import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
@@ -38,6 +41,7 @@ export default function FriendChatPage() {
   const { friendId } = useParams();
   const { user, profile } = useAuth();
   const { toast } = useToast();
+  const { startCall } = useCall();
   const navigate = useNavigate();
 
   const [friends, setFriends] = useState([]);
@@ -501,21 +505,43 @@ export default function FriendChatPage() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className={`btn btn-sm ${blockStatus.closedByMe ? 'btn-primary' : 'btn-danger-outline'}`}
-                  onClick={handleToggleBlock}
-                >
-                  {blockStatus.closedByMe ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {isFriend && !blockStatus.closedByMe && !blockStatus.closedByOther && (
                     <>
-                      <Unlock size={13} /> Unblock
-                    </>
-                  ) : (
-                    <>
-                      <Ban size={13} /> Block
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => startCall(selectedUser, 'audio')}
+                        title="Voice Call"
+                      >
+                        <Phone size={14} /> Call
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => startCall(selectedUser, 'video')}
+                        title="Video Call"
+                      >
+                        <Video size={14} /> Video
+                      </button>
                     </>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${blockStatus.closedByMe ? 'btn-primary' : 'btn-danger-outline'}`}
+                    onClick={handleToggleBlock}
+                  >
+                    {blockStatus.closedByMe ? (
+                      <>
+                        <Unlock size={13} /> Unblock
+                      </>
+                    ) : (
+                      <>
+                        <Ban size={13} /> Block
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

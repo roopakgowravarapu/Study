@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, Trash2, MessageSquare, UserPlus, Lock, CheckCheck } from 'lucide-react';
+import { Send, Trash2, MessageSquare, UserPlus, Lock, CheckCheck, Phone, Video } from 'lucide-react';
 import Modal from './Modal';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useCall } from '../context/CallContext';
 import { renderChatText } from '../utils/chatLinks';
 import { supabase } from '../supabase/client';
 import {
@@ -24,6 +25,7 @@ export default function DirectChatModal({
 }) {
   const { user, profile } = useAuth();
   const { toast } = useToast();
+  const { startCall } = useCall();
 
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -204,6 +206,26 @@ export default function DirectChatModal({
               {otherTyping ? 'typing...' : `@${targetUser.username}`}
             </div>
           </div>
+          {isFriend && (
+            <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => startCall(targetUser, 'audio')}
+                title="Voice Call"
+              >
+                <Phone size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => startCall(targetUser, 'video')}
+                title="Video Call"
+              >
+                <Video size={14} />
+              </button>
+            </div>
+          )}
         </div>
       }
     >
