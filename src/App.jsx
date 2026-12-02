@@ -49,6 +49,66 @@ function PasswordRecoveryRedirect() {
   return null;
 }
 
+function getPageLabel(pathname) {
+  if (pathname.startsWith('/dashboard')) return 'Dashboard';
+  if (pathname.startsWith('/space/') && pathname.includes('/member/')) return 'Member Library';
+  if (pathname.startsWith('/space/')) return 'Space';
+  if (pathname.startsWith('/subject/')) return 'Subject';
+  if (pathname.startsWith('/chat')) return 'Friend Chat';
+  if (pathname.startsWith('/friends')) return 'Friends';
+  if (pathname.startsWith('/notifications')) return 'Notifications';
+  if (pathname.startsWith('/search')) return 'Search';
+  if (pathname.startsWith('/recent')) return 'Recent Resources';
+  if (pathname.startsWith('/profile')) return 'Profile';
+  if (pathname.startsWith('/host')) return 'Host Mode';
+  if (pathname.startsWith('/join/')) return 'Space Invite';
+  return 'StudySpace';
+}
+
+function PresenceActivityTracker() {
+  const { user, updatePresenceActivity } = useAuth();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!user?.id) return;
+    updatePresenceActivity({
+      path: location.pathname,
+      page_label: getPageLabel(location.pathname),
+      scroll_pct: 0,
+      scroll_y: 0,
+    });
+  }, [user?.id, location.pathname, updatePresenceActivity]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let timer = null;
+    const onScroll = (e) => {
+      const target = e.target === document ? document.documentElement : e.target;
+      if (!target || typeof target.scrollTop !== 'number') return;
+      const maxScroll = Math.max(0, (target.scrollHeight || 0) - (target.clientHeight || 0));
+      const pct = maxScroll > 0 ? Math.min(100, Math.round((target.scrollTop / maxScroll) * 100)) : 0;
+      const scrollY = Math.round(target.scrollTop || 0);
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        updatePresenceActivity({
+          path: location.pathname,
+          page_label: getPageLabel(location.pathname),
+          scroll_pct: pct,
+          scroll_y: scrollY,
+        });
+      }, 400);
+    };
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [user?.id, location.pathname, updatePresenceActivity]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -56,6 +116,7 @@ export default function App() {
         <CallProvider>
           <HashRouter>
             <PasswordRecoveryRedirect />
+            <PresenceActivityTracker />
             <MaintenanceGate>
               <CallOverlay />
               <Suspense fallback={<PageFallback />}>

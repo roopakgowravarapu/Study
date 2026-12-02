@@ -37,7 +37,7 @@ import {
 import { formatDate } from '../utils/formatters';
 
 export default function HostPanelPage() {
-  const { user, onlineUserIds, onlineCount } = useAuth();
+  const { user, onlineUserIds, onlineUsersMap, onlineCount } = useAuth();
   const { toast } = useToast();
 
   const [tab, setTab] = useState('users'); // 'users' | 'spaces' | 'blocked'
@@ -393,13 +393,14 @@ export default function HostPanelPage() {
               {filteredUsers.map((u) => {
                 const isSelf = u.id === user.id;
                 const isOnline = onlineUserIds.includes(u.id);
+                const activity = onlineUsersMap?.[u.id];
                 return (
                   <tr key={u.id}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <Avatar src={u.avatar_url} name={u.nickname} size={32} />
                         <div>
-                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                             <span>{u.nickname}</span>
                             <VerifiedBadge
                               globalVerified={u.is_verified}
@@ -435,6 +436,13 @@ export default function HostPanelPage() {
                               </span>
                             )}
                           </div>
+                          {isOnline && activity && (
+                            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                              On <strong>{activity.page_label || 'StudySpace'}</strong>{' '}
+                              <span style={{ color: 'var(--text-muted)' }}>({activity.path})</span> • Scroll{' '}
+                              <strong>{activity.scroll_pct ?? 0}%</strong>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
