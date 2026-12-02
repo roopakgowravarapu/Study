@@ -14,6 +14,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   const applyTheme = useCallback((theme) => {
     const t = theme === 'dark' ? 'dark' : 'light';
@@ -104,8 +105,11 @@ export function AuthProvider({ children }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
       setSession(newSession);
       setUser(newSession?.user ?? null);
       if (newSession?.user) {
@@ -217,7 +221,7 @@ export function AuthProvider({ children }) {
 
   const resetPassword = async (email) => {
     if (!supabase) throw new Error('Supabase is not configured.');
-    const redirectTo = `${window.location.origin}${window.location.pathname}#/reset-password`;
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,
     });
@@ -228,6 +232,7 @@ export function AuthProvider({ children }) {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
+    setIsPasswordRecovery(false);
   };
 
   const refreshProfile = useCallback(async () => {
@@ -249,6 +254,7 @@ export function AuthProvider({ children }) {
         signOut,
         resetPassword,
         updatePassword,
+        isPasswordRecovery,
         refreshProfile,
         applyTheme,
       }}
