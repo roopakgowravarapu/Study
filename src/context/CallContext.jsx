@@ -34,50 +34,66 @@ export function CallProvider({ children }) {
 
   const [callState, setCallState] = useState('idle'); // 'idle' | 'outgoing' | 'incoming' | 'connecting' | 'connected'
   const [callMode, setCallMode] = useState('audio'); // 'audio' | 'video'
-  const [peerUser, setPeerUser] = useState(null);
+  const [peerUser, setPeerUser] = useState(null); // primary caller/callee for display
+  const [remotePeers, setRemotePeers] = useState([]); // [{ user, stream }]
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [durationSec, setDurationSec] = useState(0);
   const [localStream, setLocalStream] = useState(null);
-  const [remoteStream, setRemoteStream] = useState(null);
 
-  const pcRef = useRef(null);
   const localStreamRef = useRef(null);
-  const remoteMediaStreamRef = useRef(null);
-  const sessionChannelRef = useRef(null);
-  const sessionSubscribedRef = useRef(false);
-  const localIceCandidatesRef = useRef([]);
-  const activeCallIdRef = useRef(null);
-  const incomingOfferRef = useRef(null);
-  const pendingIceRef = useRef([]);
+  const roomChannelRef = useRef(null);
+  const roomSubscribedRef = useRef(false);
+  const activeRoomIdRef = useRef(null);
+  const incomingInviteRef = useRef(null);
+  const peersMapRef = useRef(new Map()); // peerId -> { pc, user, stream, pendingIce: [], localIce: [] }
   const callStateRef = useRef('idle');
   callStateRef.current = callState;
+
+  const mySummary = useCallback(
+    () => ({
+      id: user?.id,
+      nickname: profile?.nickname || profile?.username || 'Student',
+      username: profile?.username || 'student',
+      avatar_url: profile?.avatar_url || null,
+      is_verified: profile?.is_verified,
+      is_gold_verified: profile?.is_gold_verified,
+      is_platform_owner: profile?.is_platform_owner,
+    }),
+    [user?.id, profile]
+  );
+
+  const syncRemotePeersState = useCallback(() => {
+    const list = [];
+    for (const entry of peersMapRef.current.values()) {
+      list.push({ user: entry.user, stream: entry.stream });
+    }
+    setRemotePeers(list);
+  }, []);
 
   const cleanupCall = useCallback(() => {
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
-    if (pcRef.current) {
+    for (const entry of peersMapRef.current.values()) {
       try {
-        pcRef.current.close();
+        entry.pc.close();
       } catch {
-        // ignore close error
+        // ignore
       }
-      pcRef.current = null;
     }
-    if (sessionChannelRef.current && supabase) {
-      supabase.removeChannel(sessionChannelRef.current);
-      sessionChannelRef.current = null;
+    peersMapRef.current.clear();
+
+    if (roomChannelRef.current && supabase) {
+      supabase.removeChannel(roomChannelRef.current);
+      roomChannelRef.current = null;
     }
-    sessionSubscribedRef.current = false;
-    localIceCandidatesRef.current = [];
-    remoteMediaStreamRef.current = null;
-    activeCallIdRef.current = null;
-    incomingOfferRef.current = null;
-    pendingIceRef.current = [];
+    roomSubscribedRef.current = false;
+    activeRoomIdRef.current = null;
+    incomingInviteRef.current = null;
     setLocalStream(null);
-    setRemoteStream(null);
+    setRemotePeers([]);
     setPeerUser(null);
     setMuted(false);
     setCameraOff(false);
@@ -90,9 +106,7 @@ export function CallProvider({ children }) {
       setDurationSec(0);
       return;
     }
-    const timer = setInterval(() => {
-      setDurationSec((s) => s + 1);
-    }, 1000);
+    const timer = setInterval(() => setDurationSec((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [callState]);
 
@@ -108,157 +122,230 @@ export function CallProvider({ children }) {
     });
   }, []);
 
-  const flushLocalIceToSession = useCallback((callId) => {
-    const ch = sessionChannelRef.current;
-    if (!ch || !sessionSubscribedRef.current || !user?.id) return;
-    for (const candidate of localIceCandidatesRef.current) {
-      ch.send({
-        type: 'broadcast',
-        event: 'ice-candidate',
-        payload: { from: user.id, callId, candidate },
-      }).catch(() => {});
-    }
-  }, [user?.id]);
-
-  const joinCallSessionChannel = useCallback(
-    (callId, onAnswer) =>
-      new Promise((resolve) => {
-        if (!supabase || !callId) {
-          resolve(null);
-          return;
+  const createPeerEntry = useCallback(
+    (remoteUser, roomId) => {
+      const existing = peersMapRef.current.get(remoteUser.id);
+      if (existing) {
+        try {
+          existing.pc.close();
+        } catch {
+          // ignore
         }
-        if (sessionChannelRef.current) {
-          supabase.removeChannel(sessionChannelRef.current);
-        }
-        sessionSubscribedRef.current = false;
+      }
 
-        const ch = supabase
-          .channel(`call-session-${callId}`)
-          .on('broadcast', { event: 'ice-candidate' }, async ({ payload }) => {
-            if (!payload || payload.from === user?.id || !payload.candidate) return;
-            const pc = pcRef.current;
-            if (pc && pc.remoteDescription) {
-              try {
-                await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
-              } catch {
-                // ignore stale ICE candidate
-              }
-            } else {
-              pendingIceRef.current.push(payload.candidate);
-            }
-          })
-          .on('broadcast', { event: 'call-answer' }, async ({ payload }) => {
-            if (!payload || payload.from === user?.id) return;
-            await onAnswer?.(payload);
-            // Re-send all caller ICE candidates now that callee is definitely subscribed
-            flushLocalIceToSession(callId);
-          })
-          .on('broadcast', { event: 'call-end' }, ({ payload }) => {
-            if (!payload || payload.from === user?.id) return;
-            toast('Call ended.', 'info');
-            cleanupCall();
-          })
-          .on('broadcast', { event: 'call-decline' }, ({ payload }) => {
-            if (!payload || payload.from === user?.id) return;
-            toast('Call declined.', 'info');
-            cleanupCall();
-          })
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              sessionSubscribedRef.current = true;
-              flushLocalIceToSession(callId);
-              resolve(ch);
-            }
-          });
-
-        sessionChannelRef.current = ch;
-        setTimeout(() => resolve(ch), 3000);
-      }),
-    [user?.id, cleanupCall, flushLocalIceToSession, toast]
-  );
-
-  const createPeerConnection = useCallback(
-    (stream, callId) => {
       const pc = new RTCPeerConnection(ICE_SERVERS);
-      localIceCandidatesRef.current = [];
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => pc.addTrack(track, localStreamRef.current));
+      }
 
-      const remote = new MediaStream();
-      remoteMediaStreamRef.current = remote;
-      setRemoteStream(remote);
+      const remoteStream = new MediaStream();
+      const entry = {
+        pc,
+        user: remoteUser,
+        stream: remoteStream,
+        pendingIce: [],
+        localIce: [],
+      };
+      peersMapRef.current.set(remoteUser.id, entry);
+      syncRemotePeersState();
 
       pc.ontrack = (event) => {
-        const target = remoteMediaStreamRef.current || new MediaStream();
         const incomingTracks = event.streams?.[0]?.getTracks() || (event.track ? [event.track] : []);
         for (const t of incomingTracks) {
-          if (!target.getTracks().some((existing) => existing.id === t.id)) {
-            target.addTrack(t);
+          if (!entry.stream.getTracks().some((ex) => ex.id === t.id)) {
+            entry.stream.addTrack(t);
           }
         }
-        remoteMediaStreamRef.current = target;
-        setRemoteStream(new MediaStream(target.getTracks()));
+        entry.stream = new MediaStream(entry.stream.getTracks());
+        syncRemotePeersState();
       };
 
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
-        const jsonCand = event.candidate.toJSON();
-        localIceCandidatesRef.current.push(jsonCand);
-        if (sessionChannelRef.current && sessionSubscribedRef.current) {
-          sessionChannelRef.current
+        const cand = event.candidate.toJSON();
+        entry.localIce.push(cand);
+        if (roomChannelRef.current && roomSubscribedRef.current) {
+          roomChannelRef.current
             .send({
               type: 'broadcast',
-              event: 'ice-candidate',
-              payload: { from: user?.id, callId, candidate: jsonCand },
+              event: 'room-ice',
+              payload: { from: user?.id, to: remoteUser.id, roomId, candidate: cand },
             })
             .catch(() => {});
         }
       };
 
-      const markConnectedIfReady = () => {
+      const checkConn = () => {
         if (
           pc.connectionState === 'connected' ||
           pc.iceConnectionState === 'connected' ||
           pc.iceConnectionState === 'completed'
         ) {
           setCallState('connected');
-        } else if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
-          toast('Call connection failed (network/NAT blocked).', 'error');
-          cleanupCall();
         }
       };
+      pc.onconnectionstatechange = checkConn;
+      pc.oniceconnectionstatechange = checkConn;
 
-      pc.onconnectionstatechange = markConnectedIfReady;
-      pc.oniceconnectionstatechange = markConnectedIfReady;
-
-      pcRef.current = pc;
-      return pc;
+      return entry;
     },
-    [user?.id, cleanupCall, toast]
+    [user?.id, syncRemotePeersState]
   );
 
-  // Listen for incoming call offers on user's ring channel
+  const joinRoomChannel = useCallback(
+    (roomId) =>
+      new Promise((resolve) => {
+        if (!supabase || !roomId) {
+          resolve(null);
+          return;
+        }
+        if (roomChannelRef.current) {
+          supabase.removeChannel(roomChannelRef.current);
+        }
+        roomSubscribedRef.current = false;
+
+        const ch = supabase
+          .channel(`call-room-${roomId}`)
+          .on('broadcast', { event: 'room-join' }, async ({ payload }) => {
+            const newcomer = payload?.user;
+            if (!newcomer?.id || newcomer.id === user?.id) return;
+            setCallState((st) => (st === 'outgoing' ? 'connecting' : st));
+
+            const entry = createPeerEntry(newcomer, roomId);
+            const offer = await entry.pc.createOffer();
+            await entry.pc.setLocalDescription(offer);
+            await new Promise((r) => setTimeout(r, 250));
+
+            ch.send({
+              type: 'broadcast',
+              event: 'room-offer',
+              payload: {
+                roomId,
+                to: newcomer.id,
+                from: mySummary(),
+                sdp: entry.pc.localDescription,
+                candidates: [...entry.localIce],
+              },
+            }).catch(() => {});
+          })
+          .on('broadcast', { event: 'room-offer' }, async ({ payload }) => {
+            if (!payload || payload.to !== user?.id || !payload.from?.id) return;
+            const entry = createPeerEntry(payload.from, roomId);
+            await entry.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+            for (const c of [...(payload.candidates || []), ...entry.pendingIce]) {
+              try {
+                await entry.pc.addIceCandidate(new RTCIceCandidate(c));
+              } catch {
+                // ignore
+              }
+            }
+            entry.pendingIce = [];
+
+            const answer = await entry.pc.createAnswer();
+            await entry.pc.setLocalDescription(answer);
+            await new Promise((r) => setTimeout(r, 250));
+
+            ch.send({
+              type: 'broadcast',
+              event: 'room-answer',
+              payload: {
+                roomId,
+                to: payload.from.id,
+                from: mySummary(),
+                sdp: entry.pc.localDescription,
+                candidates: [...entry.localIce],
+              },
+            }).catch(() => {});
+          })
+          .on('broadcast', { event: 'room-answer' }, async ({ payload }) => {
+            if (!payload || payload.to !== user?.id || !payload.from?.id) return;
+            const entry = peersMapRef.current.get(payload.from.id);
+            if (!entry || entry.pc.signalingState === 'stable') return;
+            await entry.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+            for (const c of [...(payload.candidates || []), ...entry.pendingIce]) {
+              try {
+                await entry.pc.addIceCandidate(new RTCIceCandidate(c));
+              } catch {
+                // ignore
+              }
+            }
+            entry.pendingIce = [];
+          })
+          .on('broadcast', { event: 'room-ice' }, async ({ payload }) => {
+            if (!payload || payload.to !== user?.id || !payload.from || !payload.candidate) return;
+            const entry = peersMapRef.current.get(payload.from);
+            if (!entry) return;
+            if (entry.pc.remoteDescription) {
+              try {
+                await entry.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+              } catch {
+                // ignore
+              }
+            } else {
+              entry.pendingIce.push(payload.candidate);
+            }
+          })
+          .on('broadcast', { event: 'room-leave' }, ({ payload }) => {
+            if (!payload?.from || payload.from === user?.id) return;
+            const entry = peersMapRef.current.get(payload.from);
+            if (entry) {
+              try {
+                entry.pc.close();
+              } catch {
+                // ignore
+              }
+              peersMapRef.current.delete(payload.from);
+              syncRemotePeersState();
+            }
+            if (peersMapRef.current.size === 0 && callStateRef.current === 'connected') {
+              toast('Call ended.', 'info');
+              cleanupCall();
+            }
+          })
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              roomSubscribedRef.current = true;
+              resolve(ch);
+            }
+          });
+
+        roomChannelRef.current = ch;
+        setTimeout(() => resolve(ch), 3000);
+      }),
+    [user?.id, createPeerEntry, mySummary, syncRemotePeersState, cleanupCall, toast]
+  );
+
+  // Listen for incoming call invites on user's ring channel
   useEffect(() => {
     if (!supabase || !user?.id) return;
 
     const ringChannel = supabase
       .channel(`call-ring-${user.id}`)
-      .on('broadcast', { event: 'call-offer' }, ({ payload }) => {
+      .on('broadcast', { event: 'call-room-invite' }, ({ payload }) => {
         if (!payload || payload.fromUser?.id === user.id) return;
         if (callStateRef.current !== 'idle') {
           sendSignalToUser(payload.fromUser.id, 'call-decline', {
-            callId: payload.callId,
-            from: user.id,
+            roomId: payload.roomId,
+            fromName: profile?.nickname || 'User',
           });
           return;
         }
-        activeCallIdRef.current = payload.callId;
-        incomingOfferRef.current = payload;
+        activeRoomIdRef.current = payload.roomId;
+        incomingInviteRef.current = payload;
         setPeerUser(payload.fromUser);
         setCallMode(payload.mode === 'video' ? 'video' : 'audio');
         setCallState('incoming');
       })
+      .on('broadcast', { event: 'call-decline' }, ({ payload }) => {
+        if (payload?.roomId === activeRoomIdRef.current && peersMapRef.current.size === 0) {
+          toast(`${payload.fromName || 'User'} declined the call.`, 'info');
+          cleanupCall();
+        } else if (payload?.roomId === activeRoomIdRef.current) {
+          toast(`${payload.fromName || 'User'} declined.`, 'info');
+        }
+      })
       .on('broadcast', { event: 'call-cancel' }, ({ payload }) => {
-        if (payload?.callId && payload.callId === activeCallIdRef.current) {
+        if (payload?.roomId && payload.roomId === activeRoomIdRef.current) {
           toast('Missed call.', 'info');
           cleanupCall();
         }
@@ -268,7 +355,7 @@ export function CallProvider({ children }) {
     return () => {
       supabase.removeChannel(ringChannel);
     };
-  }, [user?.id, cleanupCall, sendSignalToUser, toast]);
+  }, [user?.id, profile?.nickname, cleanupCall, sendSignalToUser, toast]);
 
   const getMediaWithFallback = async (mode) => {
     try {
@@ -278,7 +365,6 @@ export function CallProvider({ children }) {
       });
     } catch (err) {
       if (mode === 'video') {
-        // Fallback to audio-only if camera is busy (e.g., 2 browsers on same PC)
         const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         toast('Camera unavailable — joined with audio only.', 'info');
         return audioOnly;
@@ -291,7 +377,7 @@ export function CallProvider({ children }) {
     async (targetUser, mode = 'audio') => {
       if (!supabase || !user?.id || !targetUser?.id) return;
       if (callStateRef.current !== 'idle') {
-        toast('You are already in a call.', 'info');
+        toast('You are already in a call. Use "+ Add Person" to add them.', 'info');
         return;
       }
 
@@ -300,49 +386,18 @@ export function CallProvider({ children }) {
         localStreamRef.current = stream;
         setLocalStream(stream);
 
-        const callId = `${user.id}-${targetUser.id}-${Date.now()}`;
-        activeCallIdRef.current = callId;
+        const roomId = `${user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        activeRoomIdRef.current = roomId;
         setPeerUser(targetUser);
         setCallMode(mode);
         setCallState('outgoing');
 
-        const pc = createPeerConnection(stream, callId);
+        await joinRoomChannel(roomId);
 
-        await joinCallSessionChannel(callId, async (answerPayload) => {
-          if (!pcRef.current || !answerPayload?.sdp) return;
-          if (pcRef.current.signalingState === 'stable') return;
-          setCallState('connecting');
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(answerPayload.sdp));
-          for (const c of [...pendingIceRef.current, ...(answerPayload.candidates || [])]) {
-            try {
-              await pcRef.current.addIceCandidate(new RTCIceCandidate(c));
-            } catch {
-              // ignore
-            }
-          }
-          pendingIceRef.current = [];
-        });
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        // Give ICE gatherer 350ms to collect host/srflx candidates to bundle inside the offer
-        await new Promise((r) => setTimeout(r, 350));
-
-        sendSignalToUser(targetUser.id, 'call-offer', {
-          callId,
+        sendSignalToUser(targetUser.id, 'call-room-invite', {
+          roomId,
           mode,
-          sdp: pc.localDescription,
-          candidates: [...localIceCandidatesRef.current],
-          fromUser: {
-            id: user.id,
-            nickname: profile?.nickname || profile?.username || 'Student',
-            username: profile?.username || 'student',
-            avatar_url: profile?.avatar_url || null,
-            is_verified: profile?.is_verified,
-            is_gold_verified: profile?.is_gold_verified,
-            is_platform_owner: profile?.is_platform_owner,
-          },
+          fromUser: mySummary(),
         });
       } catch (err) {
         cleanupCall();
@@ -352,57 +407,43 @@ export function CallProvider({ children }) {
         );
       }
     },
-    [
-      user,
-      profile,
-      createPeerConnection,
-      joinCallSessionChannel,
-      sendSignalToUser,
-      cleanupCall,
-      toast,
-    ]
+    [user?.id, joinRoomChannel, sendSignalToUser, mySummary, cleanupCall, toast]
+  );
+
+  const inviteToCall = useCallback(
+    (targetUser) => {
+      if (!activeRoomIdRef.current || !targetUser?.id) return;
+      if (targetUser.id === user?.id || peersMapRef.current.has(targetUser.id)) {
+        toast(`${targetUser.nickname} is already in this call.`, 'info');
+        return;
+      }
+      sendSignalToUser(targetUser.id, 'call-room-invite', {
+        roomId: activeRoomIdRef.current,
+        mode: callMode,
+        fromUser: mySummary(),
+      });
+      toast(`Calling ${targetUser.nickname} to join...`, 'info');
+    },
+    [user?.id, callMode, sendSignalToUser, mySummary, toast]
   );
 
   const acceptIncomingCall = useCallback(async () => {
-    const offerPayload = incomingOfferRef.current;
-    if (!offerPayload || !user?.id) return;
+    const invite = incomingInviteRef.current;
+    if (!invite || !user?.id) return;
 
     try {
-      const mode = offerPayload.mode === 'video' ? 'video' : 'audio';
+      const mode = invite.mode === 'video' ? 'video' : 'audio';
       const stream = await getMediaWithFallback(mode);
       localStreamRef.current = stream;
       setLocalStream(stream);
       setCallState('connecting');
 
-      const callId = offerPayload.callId;
-      const pc = createPeerConnection(stream, callId);
-      const sessionCh = await joinCallSessionChannel(callId);
-
-      await pc.setRemoteDescription(new RTCSessionDescription(offerPayload.sdp));
-      for (const c of [...(offerPayload.candidates || []), ...pendingIceRef.current]) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(c));
-        } catch {
-          // ignore
-        }
-      }
-      pendingIceRef.current = [];
-
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-
-      await new Promise((r) => setTimeout(r, 350));
-
-      await sessionCh
+      const ch = await joinRoomChannel(invite.roomId);
+      await ch
         ?.send({
           type: 'broadcast',
-          event: 'call-answer',
-          payload: {
-            from: user.id,
-            callId,
-            sdp: pc.localDescription,
-            candidates: [...localIceCandidatesRef.current],
-          },
+          event: 'room-join',
+          payload: { roomId: invite.roomId, user: mySummary() },
         })
         .catch(() => {});
     } catch (err) {
@@ -412,29 +453,28 @@ export function CallProvider({ children }) {
         'error'
       );
     }
-  }, [user?.id, createPeerConnection, joinCallSessionChannel, cleanupCall, toast]);
+  }, [user?.id, joinRoomChannel, mySummary, cleanupCall, toast]);
 
   const declineIncomingCall = useCallback(() => {
-    const callId = activeCallIdRef.current;
+    const roomId = activeRoomIdRef.current;
     const callerId = peerUser?.id;
-    if (sessionChannelRef.current) {
-      sessionChannelRef.current
-        .send({ type: 'broadcast', event: 'call-decline', payload: { from: user?.id, callId } })
-        .catch(() => {});
-    } else if (callerId) {
-      sendSignalToUser(callerId, 'call-decline', { from: user?.id, callId });
+    if (callerId) {
+      sendSignalToUser(callerId, 'call-decline', {
+        roomId,
+        fromName: profile?.nickname || 'User',
+      });
     }
     cleanupCall();
-  }, [peerUser?.id, user?.id, sendSignalToUser, cleanupCall]);
+  }, [peerUser?.id, profile?.nickname, sendSignalToUser, cleanupCall]);
 
   const endCall = useCallback(() => {
-    const callId = activeCallIdRef.current;
+    const roomId = activeRoomIdRef.current;
     if (callStateRef.current === 'outgoing' && peerUser?.id) {
-      sendSignalToUser(peerUser.id, 'call-cancel', { from: user?.id, callId });
+      sendSignalToUser(peerUser.id, 'call-cancel', { roomId });
     }
-    if (sessionChannelRef.current) {
-      sessionChannelRef.current
-        .send({ type: 'broadcast', event: 'call-end', payload: { from: user?.id, callId } })
+    if (roomChannelRef.current) {
+      roomChannelRef.current
+        .send({ type: 'broadcast', event: 'room-leave', payload: { roomId, from: user?.id } })
         .catch(() => {});
     }
     cleanupCall();
@@ -466,12 +506,13 @@ export function CallProvider({ children }) {
         callState,
         callMode,
         peerUser,
+        remotePeers,
         muted,
         cameraOff,
         durationSec,
         localStream,
-        remoteStream,
         startCall,
+        inviteToCall,
         acceptIncomingCall,
         declineIncomingCall,
         endCall,
