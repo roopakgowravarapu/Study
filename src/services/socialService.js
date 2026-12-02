@@ -72,6 +72,9 @@ export async function sendFriendRequest({ senderId, receiverId, senderNickname }
 
   if (error) {
     if (error.code === '23505') throw new Error('A friend request already exists.');
+    if (error.code === '42501') {
+      throw new Error('Only verified users can add the official StudySpace account as a friend.');
+    }
     throw error;
   }
 
