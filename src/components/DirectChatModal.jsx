@@ -29,7 +29,13 @@ export default function DirectChatModal({
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [otherTyping, setOtherTyping] = useState(false);
   const bottomRef = useRef(null);
+  const messagesBoxRef = useRef(null);
+  const typingChannelRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
+  const typingClearTimerRef = useRef(null);
+  const initialScrolledRef = useRef(false);
 
   const loadMessages = useCallback(async () => {
     if (!isOpen || !user || !targetUser) return;
@@ -46,14 +52,75 @@ export default function DirectChatModal({
 
   useEffect(() => {
     if (isOpen) {
+      initialScrolledRef.current = false;
       setLoading(true);
       loadMessages();
+    } else {
+      setOtherTyping(false);
     }
   }, [isOpen, loadMessages]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    if (!isOpen || loading) return;
+    requestAnimationFrame(() => {
+      const box = messagesBoxRef.current;
+      if (box) {
+        if (!initialScrolledRef.current) {
+          initialScrolledRef.current = true;
+          box.scrollTop = box.scrollHeight;
+          setTimeout(() => {
+            if (messagesBoxRef.current) {
+              messagesBoxRef.current.scrollTop = messagesBoxRef.current.scrollHeight;
+            }
+          }, 60);
+        } else {
+          box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+        }
+      } else {
+        bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+      }
+    });
+  }, [messages.length, isOpen, loading]);
+
+  useEffect(() => {
+    setOtherTyping(false);
+    if (!isOpen || !supabase || !user || !targetUser) return;
+    const roomId = [user.id, targetUser.id].sort().join('-');
+    const ch = supabase
+      .channel(`typing-dm-modal-${roomId}`)
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (payload?.user_id !== targetUser.id) return;
+        const isTyping = Boolean(payload.typing);
+        setOtherTyping(isTyping);
+        if (typingClearTimerRef.current) clearTimeout(typingClearTimerRef.current);
+        if (isTyping) {
+          typingClearTimerRef.current = setTimeout(() => setOtherTyping(false), 3500);
+        }
+      })
+      .subscribe();
+    typingChannelRef.current = ch;
+    return () => {
+      if (typingClearTimerRef.current) clearTimeout(typingClearTimerRef.current);
+      typingChannelRef.current = null;
+      supabase.removeChannel(ch);
+    };
+  }, [isOpen, user, targetUser]);
+
+  const notifyTyping = useCallback(
+    (isTyping) => {
+      const ch = typingChannelRef.current;
+      if (!ch || !user) return;
+      const now = Date.now();
+      if (isTyping && now - lastTypingSentRef.current < 1200) return;
+      lastTypingSentRef.current = isTyping ? now : 0;
+      ch.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { user_id: user.id, typing: isTyping },
+      }).catch(() => {});
+    },
+    [user]
+  );
 
   useEffect(() => {
     if (!isOpen || !supabase || !user || !targetUser) return;
@@ -133,15 +200,15 @@ export default function DirectChatModal({
               <span>{targetUser.nickname}</span>
               <VerifiedBadge globalVerified={targetUser.is_verified} size={14} />
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>
-              @{targetUser.username}
+            <div style={{ fontSize: 12, color: otherTyping ? 'var(--accent)' : 'var(--text-muted)', fontWeight: otherTyping ? 600 : 400 }}>
+              {otherTyping ? 'typing...' : `@${targetUser.username}`}
             </div>
           </div>
         </div>
       }
     >
       <div className="space-chat-shell" style={{ height: 420 }}>
-        <div className="space-chat-messages">
+        <div ref={messagesBoxRef} className="space-chat-messages">
           {loading ? (
             <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
               Loading conversation...
@@ -271,10 +338,16 @@ export default function DirectChatModal({
                 rows={1}
                 placeholder={`Message ${targetUser.nickname}...`}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setText(val);
+                  notifyTyping(Boolean(val.trim()));
+                }}
+                onBlur={() => notifyTyping(false)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
+                    notifyTyping(false);
                     handleSend();
                   }
                 }}

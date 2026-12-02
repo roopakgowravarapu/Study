@@ -53,12 +53,28 @@ export default function FriendChatPage() {
   const [loadingChat, setLoadingChat] = useState(false);
   const [sending, setSending] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [otherTyping, setOtherTyping] = useState(false);
   const bottomRef = useRef(null);
   const messagesBoxRef = useRef(null);
+  const typingChannelRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
+  const typingClearTimerRef = useRef(null);
+  const lastInitialScrollRef = useRef('');
 
-  const scrollToBottom = () => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const scrollToBottom = useCallback((instant = false) => {
+    requestAnimationFrame(() => {
+      const box = messagesBoxRef.current;
+      if (box) {
+        if (instant) {
+          box.scrollTop = box.scrollHeight;
+        } else {
+          box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+        }
+      } else {
+        bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+      }
+    });
+  }, []);
 
   const loadContacts = useCallback(async () => {
     if (!user) return;
@@ -138,8 +154,57 @@ export default function FriendChatPage() {
   }, [selectedUser, loadMessages]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages.length, selectedUser?.id]);
+    if (!selectedUser || loadingChat) return;
+    const isInitialForChat = lastInitialScrollRef.current !== selectedUser.id;
+    if (isInitialForChat) {
+      lastInitialScrollRef.current = selectedUser.id;
+      scrollToBottom(true);
+      setTimeout(() => scrollToBottom(true), 60);
+    } else {
+      scrollToBottom(false);
+    }
+  }, [messages.length, selectedUser, loadingChat, scrollToBottom]);
+
+  // Typing indicator broadcast channel for active DM
+  useEffect(() => {
+    setOtherTyping(false);
+    if (!supabase || !user || !selectedUser) return;
+    const roomId = [user.id, selectedUser.id].sort().join('-');
+    const ch = supabase
+      .channel(`typing-dm-${roomId}`)
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (payload?.user_id !== selectedUser.id) return;
+        const isTyping = Boolean(payload.typing);
+        setOtherTyping(isTyping);
+        if (typingClearTimerRef.current) clearTimeout(typingClearTimerRef.current);
+        if (isTyping) {
+          typingClearTimerRef.current = setTimeout(() => setOtherTyping(false), 3500);
+        }
+      })
+      .subscribe();
+    typingChannelRef.current = ch;
+    return () => {
+      if (typingClearTimerRef.current) clearTimeout(typingClearTimerRef.current);
+      typingChannelRef.current = null;
+      supabase.removeChannel(ch);
+    };
+  }, [user, selectedUser]);
+
+  const notifyTyping = useCallback(
+    (isTyping) => {
+      const ch = typingChannelRef.current;
+      if (!ch || !user) return;
+      const now = Date.now();
+      if (isTyping && now - lastTypingSentRef.current < 1200) return;
+      lastTypingSentRef.current = isTyping ? now : 0;
+      ch.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { user_id: user.id, typing: isTyping },
+      }).catch(() => {});
+    },
+    [user]
+  );
 
   // Listen for incoming DMs from anyone so new message requests appear in sidebar immediately
   useEffect(() => {
@@ -426,8 +491,10 @@ export default function FriendChatPage() {
                         size={14}
                       />
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      @{selectedUser.username} {isFriend ? '• Friends' : '• Not friends yet'}
+                    <div style={{ fontSize: 12, color: otherTyping ? 'var(--accent)' : 'var(--text-muted)', fontWeight: otherTyping ? 600 : 400 }}>
+                      {otherTyping
+                        ? 'typing...'
+                        : `@${selectedUser.username} ${isFriend ? '• Friends' : '• Not friends yet'}`}
                     </div>
                   </div>
                 </div>
@@ -638,10 +705,16 @@ export default function FriendChatPage() {
                       rows={1}
                       placeholder={`Message ${selectedUser.nickname}...`}
                       value={text}
-                      onChange={(e) => setText(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setText(val);
+                        notifyTyping(Boolean(val.trim()));
+                      }}
+                      onBlur={() => notifyTyping(false)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
+                          notifyTyping(false);
                           handleSend();
                         }
                       }}

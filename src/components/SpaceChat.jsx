@@ -31,10 +31,23 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
+  const messagesBoxRef = useRef(null);
+  const initialScrolledRef = useRef(false);
 
-  const scrollToBottom = () => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const scrollToBottom = useCallback((instant = false) => {
+    requestAnimationFrame(() => {
+      const box = messagesBoxRef.current;
+      if (box) {
+        if (instant) {
+          box.scrollTop = box.scrollHeight;
+        } else {
+          box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+        }
+      } else {
+        bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
+      }
+    });
+  }, []);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -63,8 +76,15 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
   }, [loadMessages]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages.length]);
+    if (loading) return;
+    if (!initialScrolledRef.current) {
+      initialScrolledRef.current = true;
+      scrollToBottom(true);
+      setTimeout(() => scrollToBottom(true), 60);
+    } else {
+      scrollToBottom(false);
+    }
+  }, [messages.length, loading, scrollToBottom]);
 
   useEffect(() => {
     if (!supabase || !spaceId) return;
@@ -174,7 +194,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
 
   return (
     <div className="space-chat-shell">
-      <div className="space-chat-messages">
+      <div ref={messagesBoxRef} className="space-chat-messages">
         {loading ? (
           <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
             Loading messages...
