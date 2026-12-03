@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { BookOpen, AlertCircle, Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { BookOpen, AlertCircle, Mail, Lock, Eye, EyeOff, ArrowRight, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured } from '../supabase/client';
 import { validateEmail } from '../utils/formatters';
 import AuthShell from '../components/AuthShell';
+import LaptopIntroScene from '../components/LaptopIntroScene';
 
 export default function LoginPage() {
   const { user, signIn } = useAuth();
@@ -16,6 +17,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showIntro, setShowIntro] = useState(
+    () => !sessionStorage.getItem('studyspace_intro_seen')
+  );
+
+  const handleIntroComplete = useCallback(() => {
+    sessionStorage.setItem('studyspace_intro_seen', '1');
+    setShowIntro(false);
+  }, []);
 
   if (user) {
     const saved = sessionStorage.getItem('studyspace_post_auth_redirect');
@@ -51,7 +60,9 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthShell>
+    <>
+      {showIntro && <LaptopIntroScene onComplete={handleIntroComplete} />}
+      <AuthShell>
       <div className="auth-card">
         <div className="auth-mobile-brand">
           <div className="brand-mark">
@@ -161,7 +172,19 @@ export default function LoginPage() {
             Create one
           </Link>
         </p>
+
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="intro-replay-btn"
+            onClick={() => setShowIntro(true)}
+          >
+            <RotateCcw size={12} />
+            <span>Replay 3D intro</span>
+          </button>
+        </div>
       </div>
     </AuthShell>
+    </>
   );
 }
