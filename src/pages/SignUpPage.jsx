@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { BookOpen, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { BookOpen, AlertCircle, CheckCircle2, Mail, User, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured } from '../supabase/client';
 import { validateEmail, validateUsername } from '../utils/formatters';
+import AuthShell from '../components/AuthShell';
 
 export default function SignUpPage() {
   const { user, signUp } = useAuth();
@@ -12,6 +13,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -63,24 +65,26 @@ export default function SignUpPage() {
   };
 
   return (
-    <div className="auth-page">
+    <AuthShell>
       <div className="auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+        <div className="auth-mobile-brand">
           <div className="brand-mark">
             <BookOpen size={18} />
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 18 }}>StudySpace</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            <div style={{ fontWeight: 700, fontSize: 17 }}>StudySpace</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               Collaborative Exam Resource Workspace
             </div>
           </div>
         </div>
 
-        <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 6px' }}>Create your account</h1>
-        <p style={{ margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: 13.5 }}>
-          Build your personal study library and collaborate in Spaces.
-        </p>
+        <div className="auth-card-header">
+          <h1 className="auth-title">Create your account</h1>
+          <p className="auth-subtitle">
+            Build your personal study library and collaborate in Spaces.
+          </p>
+        </div>
 
         {error && (
           <div className="alert alert-error">
@@ -101,16 +105,19 @@ export default function SignUpPage() {
             <label className="form-label" htmlFor="signup-email">
               Email address
             </label>
-            <input
-              id="signup-email"
-              type="email"
-              className="form-input"
-              placeholder="you@university.edu"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
+            <div className="input-with-icon">
+              <Mail size={16} className="input-lead-icon" />
+              <input
+                id="signup-email"
+                type="email"
+                className="form-input"
+                placeholder="you@university.edu"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </div>
             <span className="form-hint">Your email is kept private and never shown to other students.</span>
           </div>
 
@@ -118,16 +125,19 @@ export default function SignUpPage() {
             <label className="form-label" htmlFor="signup-username">
               Username
             </label>
-            <input
-              id="signup-username"
-              type="text"
-              className="form-input"
-              placeholder="e.g. alex_cs24"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              required
-            />
+            <div className="input-with-icon">
+              <User size={16} className="input-lead-icon" />
+              <input
+                id="signup-username"
+                type="text"
+                className="form-input"
+                placeholder="e.g. alex_cs24"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                required
+              />
+            </div>
             <span className="form-hint">3–30 characters, letters, numbers, or underscores.</span>
           </div>
 
@@ -135,35 +145,47 @@ export default function SignUpPage() {
             <label className="form-label" htmlFor="signup-password">
               Password
             </label>
-            <input
-              id="signup-password"
-              type="password"
-              className="form-input"
-              placeholder="At least 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
+            <div className="input-with-icon input-with-trail">
+              <Lock size={16} className="input-lead-icon" />
+              <input
+                id="signup-password"
+                type={showPassword ? 'text' : 'password'}
+                className="form-input"
+                placeholder="At least 6 characters"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                className="input-trail-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', padding: '10px 14px' }}
+            className="btn btn-primary auth-submit-btn"
             disabled={submitting || !isSupabaseConfigured}
           >
-            {submitting ? 'Creating account...' : 'Create Account'}
+            <span>{submitting ? 'Creating account...' : 'Create Account'}</span>
+            {!submitting && <ArrowRight size={16} className="btn-arrow" />}
           </button>
         </form>
 
-        <p style={{ margin: '20px 0 0', textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)' }}>
+        <p className="auth-footer-text">
           Already have an account?{' '}
-          <Link to="/login" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+          <Link to="/login" className="auth-inline-link strong">
             Sign in
           </Link>
         </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }

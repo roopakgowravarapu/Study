@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { BookOpen, AlertCircle } from 'lucide-react';
+import { BookOpen, AlertCircle, Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured } from '../supabase/client';
 import { validateEmail } from '../utils/formatters';
+import AuthShell from '../components/AuthShell';
 
 export default function LoginPage() {
   const { user, signIn } = useAuth();
@@ -12,6 +13,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,24 +51,26 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
+    <AuthShell>
       <div className="auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+        <div className="auth-mobile-brand">
           <div className="brand-mark">
             <BookOpen size={18} />
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 18 }}>StudySpace</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            <div style={{ fontWeight: 700, fontSize: 17 }}>StudySpace</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               Collaborative Exam Resource Workspace
             </div>
           </div>
         </div>
 
-        <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 6px' }}>Welcome back</h1>
-        <p style={{ margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: 13.5 }}>
-          Sign in to access your subjects and collaborative Spaces.
-        </p>
+        <div className="auth-card-header">
+          <h1 className="auth-title">Welcome back</h1>
+          <p className="auth-subtitle">
+            Sign in to access your subjects and collaborative Spaces.
+          </p>
+        </div>
 
         {!isSupabaseConfigured && (
           <div className="alert alert-error">
@@ -90,16 +94,19 @@ export default function LoginPage() {
             <label className="form-label" htmlFor="login-email">
               Email address
             </label>
-            <input
-              id="login-email"
-              type="email"
-              className="form-input"
-              placeholder="you@university.edu"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-            />
+            <div className="input-with-icon">
+              <Mail size={16} className="input-lead-icon" />
+              <input
+                id="login-email"
+                type="email"
+                className="form-input"
+                placeholder="you@university.edu"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </div>
           </div>
 
           <div className="form-group">
@@ -109,46 +116,52 @@ export default function LoginPage() {
               </label>
               <Link
                 to="/forgot-password"
-                style={{ fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}
+                className="auth-inline-link"
               >
                 Forgot password?
               </Link>
             </div>
-            <input
-              id="login-password"
-              type="password"
-              className="form-input"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
+            <div className="input-with-icon input-with-trail">
+              <Lock size={16} className="input-lead-icon" />
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="form-input"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="input-trail-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
-            className="btn btn-primary"
-            style={{
-              width: '100%',
-              padding: '10px 14px',
-              backgroundColor: '#22c55e',
-              borderColor: '#22c55e',
-              color: '#ffffff',
-            }}
+            className="btn btn-emerald auth-submit-btn"
             disabled={submitting || !isSupabaseConfigured}
           >
-            {submitting ? 'Signing in...' : 'Sign In'}
+            <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+            {!submitting && <ArrowRight size={16} className="btn-arrow" />}
           </button>
         </form>
 
-        <p style={{ margin: '20px 0 0', textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)' }}>
+        <p className="auth-footer-text">
           Don&apos;t have an account?{' '}
-          <Link to="/signup" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+          <Link to="/signup" className="auth-inline-link strong">
             Create one
           </Link>
         </p>
       </div>
-    </div>
+    </AuthShell>
   );
 }
