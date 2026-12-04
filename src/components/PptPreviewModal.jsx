@@ -1,47 +1,83 @@
-import { useEffect, useState } from 'react';
-import { FileText, ExternalLink, Download, Presentation, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText, Download, Presentation, Loader2, ExternalLink } from 'lucide-react';
 import Modal from './Modal';
 import { convertPptUrlToPdf } from '../utils/pptToPdf';
+
+const PPT_ALWAYS_PDF_KEY = 'studyspace_ppt_always_pdf';
 
 export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUrl }) {
   const [converting, setConverting] = useState(false);
   const [openingOffice, setOpeningOffice] = useState(false);
   const [error, setError] = useState('');
   const [pdfResult, setPdfResult] = useState(null);
+  const [alwaysPdf, setAlwaysPdf] = useState(
+    () => localStorage.getItem(PPT_ALWAYS_PDF_KEY) === '1'
+  );
+  const autoRanRef = useRef(false);
+
+  const openPdfInNewTab = useCallback(async (savePreference = false) => {
+    if (!resource) return;
+    setError('');
+    setConverting(true);
+    if (savePreference) {
+      localStorage.setItem(PPT_ALWAYS_PDF_KEY, '1');
+    }
+
+    // Pre-open tab synchronously so async conversion isn't blocked by popup blockers
+    const tab = window.open('', '_blank');
+    if (tab && !tab.closed) {
+      tab.document.title = `Converting ${resource.file_name} to PDF...`;
+      tab.document.body.innerHTML =
+        '<div style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;">Converting PowerPoint to PDF...</div>';
+    }
+
+    try {
+      const signedUrl = await getSignedUrl(resource);
+      const result = await convertPptUrlToPdf(signedUrl, resource.file_name);
+
+      if (tab && !tab.closed) {
+        tab.location.href = result.blobUrl;
+        onClose();
+      } else {
+        setPdfResult(result);
+      }
+    } catch (err) {
+      if (tab && !tab.closed) tab.close();
+      setError(err.message || 'Could not convert this PowerPoint to PDF.');
+    } finally {
+      setConverting(false);
+    }
+  }, [resource, getSignedUrl, onClose]);
 
   useEffect(() => {
     if (!isOpen) {
-      if (pdfResult?.blobUrl) {
-        URL.revokeObjectURL(pdfResult.blobUrl);
-      }
+      autoRanRef.current = false;
       setPdfResult(null);
       setError('');
       setConverting(false);
       setOpeningOffice(false);
+      return;
     }
-  }, [isOpen]);
 
-  useEffect(() => {
-    return () => {
-      if (pdfResult?.blobUrl) {
-        URL.revokeObjectURL(pdfResult.blobUrl);
-      }
-    };
-  }, [pdfResult]);
+    if (
+      isOpen &&
+      resource &&
+      localStorage.getItem(PPT_ALWAYS_PDF_KEY) === '1' &&
+      !autoRanRef.current
+    ) {
+      autoRanRef.current = true;
+      openPdfInNewTab(false);
+    }
+  }, [isOpen, resource, openPdfInNewTab]);
 
   if (!resource) return null;
 
-  const handleViewAsPdf = async () => {
-    setError('');
-    setConverting(true);
-    try {
-      const signedUrl = await getSignedUrl(resource);
-      const result = await convertPptUrlToPdf(signedUrl, resource.file_name);
-      setPdfResult(result);
-    } catch (err) {
-      setError(err.message || 'Could not convert this PowerPoint to PDF.');
-    } finally {
-      setConverting(false);
+  const handleAlwaysPdfChange = (checked) => {
+    setAlwaysPdf(checked);
+    if (checked) {
+      localStorage.setItem(PPT_ALWAYS_PDF_KEY, '1');
+    } else {
+      localStorage.removeItem(PPT_ALWAYS_PDF_KEY);
     }
   };
 
@@ -93,16 +129,16 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
             type="button"
             className="btn btn-primary"
             style={{ justifyContent: 'flex-start', padding: '12px 16px' }}
-            onClick={handleViewAsPdf}
+            onClick={() => openPdfInNewTab(alwaysPdf)}
             disabled={converting || openingOffice}
           >
             {converting ? <Loader2 size={18} className="spin" /> : <FileText size={18} />}
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontWeight: 600 }}>
-                {converting ? 'Converting PPT to PDF...' : 'Convert & View as PDF'}
+                {converting ? 'Converting PPT to PDF...' : 'View as PDF in Separate Tab'}
               </div>
               <div style={{ fontSize: 11.5, opacity: 0.88, fontWeight: 400 }}>
-                Converts slides to a PDF and opens it right here (with Download PDF).
+                Converts slides to a PDF and opens it in a new browser tab.
               </div>
             </div>
           </button>
@@ -124,6 +160,25 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
               </div>
             </div>
           </button>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 13,
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              paddingTop: 4,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={alwaysPdf}
+              onChange={(e) => handleAlwaysPdfChange(e.target.checked)}
+            />
+            <span>Always view PPT files as PDF in a separate tab (default)</span>
+          </label>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
