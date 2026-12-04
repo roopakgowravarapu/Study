@@ -1291,108 +1291,162 @@ export default function HostPanelPage() {
         isOpen={chatModalOpen}
         onClose={() => setChatModalOpen(false)}
         title={`Maintenance Chat (${chatOpen ? 'OPEN' : 'CLOSED'})`}
-        maxWidth={540}
+        maxWidth={620}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              {chatOpen
-                ? 'Users on the maintenance screen can text you live here.'
-                : 'Chat is currently closed for users. Click Chat: OPEN to allow messages.'}
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${chatOpen ? 'btn-danger' : 'btn-primary'}`}
-                onClick={handleToggleMaintenanceChat}
-                disabled={togglingMaintenance}
-              >
-                {chatOpen ? 'Close Chat' : 'Open Chat'}
-              </button>
-              {maintChatMessages.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setMaintChatMessages([]);
-                    localStorage.removeItem('studyspace_maint_chat_host');
-                  }}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+        {(() => {
+          const threadsMap = new Map();
+          for (const m of maintChatMessages) {
+            if (m.from === 'user' && m.clientId) {
+              const prev = threadsMap.get(m.clientId);
+              threadsMap.set(m.clientId, {
+                clientId: m.clientId,
+                senderName: m.senderName || prev?.senderName || 'Student',
+                count: (prev?.count || 0) + 1,
+                lastAt: m.createdAt,
+              });
+            }
+          }
+          const threads = Array.from(threadsMap.values()).sort((a, b) => b.lastAt - a.lastAt);
+          const visibleMessages = replyTargetClientId
+            ? maintChatMessages.filter(
+                (m) =>
+                  m.clientId === replyTargetClientId ||
+                  m.targetClientId === replyTargetClientId ||
+                  (m.from === 'host' && !m.targetClientId)
+              )
+            : maintChatMessages;
 
-          <div
-            style={{
-              height: 280,
-              overflowY: 'auto',
-              padding: 12,
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-subtle)',
-              border: '1px solid var(--border)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            {maintChatMessages.length === 0 ? (
-              <div style={{ margin: 'auto', color: 'var(--text-muted)', fontSize: 13 }}>
-                No maintenance messages yet.
-              </div>
-            ) : (
-              maintChatMessages.map((m) => (
-                <div
-                  key={m.id}
-                  onClick={() => m.clientId && setReplyTargetClientId(m.clientId)}
-                  style={{
-                    alignSelf: m.from === 'host' ? 'flex-end' : 'flex-start',
-                    maxWidth: '82%',
-                    padding: '8px 11px',
-                    borderRadius: 10,
-                    fontSize: 13,
-                    cursor: m.clientId ? 'pointer' : 'default',
-                    backgroundColor:
-                      m.from === 'host' ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-                    border:
-                      replyTargetClientId && m.clientId === replyTargetClientId
-                        ? '1px solid var(--accent)'
-                        : '1px solid var(--border)',
-                  }}
-                >
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 2 }}>
-                    {m.from === 'host' ? 'You (Host)' : m.senderName} •{' '}
-                    {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </div>
-                  <div>{m.text}</div>
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  {chatOpen
+                    ? `${threads.length} active user${threads.length === 1 ? '' : 's'} can text you live.`
+                    : 'Chat is currently closed for users.'}
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${chatOpen ? 'btn-danger' : 'btn-primary'}`}
+                    onClick={handleToggleMaintenanceChat}
+                    disabled={togglingMaintenance}
+                  >
+                    {chatOpen ? 'Close Chat' : 'Open Chat'}
+                  </button>
+                  {maintChatMessages.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setMaintChatMessages([]);
+                        setReplyTargetClientId(null);
+                        localStorage.removeItem('studyspace_maint_chat_host');
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
-              ))
-            )}
-          </div>
+              </div>
 
-          <form onSubmit={handleSendHostReply} style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              className="form-input"
-              style={{ flex: 1 }}
-              placeholder={
-                replyTargetClientId
-                  ? 'Reply to selected user...'
-                  : 'Broadcast reply to users on maintenance screen...'
-              }
-              value={hostReplyText}
-              onChange={(e) => setHostReplyText(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={!hostReplyText.trim()}
-            >
-              <Send size={14} /> Reply
-            </button>
-          </form>
-        </div>
+              {threads.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${!replyTargetClientId ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => setReplyTargetClientId(null)}
+                  >
+                    All Users ({maintChatMessages.length})
+                  </button>
+                  {threads.map((t) => (
+                    <button
+                      key={t.clientId}
+                      type="button"
+                      className={`btn btn-sm ${replyTargetClientId === t.clientId ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => setReplyTargetClientId(t.clientId)}
+                    >
+                      {t.senderName} ({t.count})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  height: 270,
+                  overflowY: 'auto',
+                  padding: 12,
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                {visibleMessages.length === 0 ? (
+                  <div style={{ margin: 'auto', color: 'var(--text-muted)', fontSize: 13 }}>
+                    No maintenance messages yet.
+                  </div>
+                ) : (
+                  visibleMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      onClick={() => m.clientId && setReplyTargetClientId(m.clientId)}
+                      style={{
+                        alignSelf: m.from === 'host' ? 'flex-end' : 'flex-start',
+                        maxWidth: '82%',
+                        padding: '8px 11px',
+                        borderRadius: 10,
+                        fontSize: 13,
+                        cursor: m.clientId ? 'pointer' : 'default',
+                        backgroundColor:
+                          m.from === 'host' ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                        border:
+                          replyTargetClientId && m.clientId === replyTargetClientId
+                            ? '1px solid var(--accent)'
+                            : '1px solid var(--border)',
+                      }}
+                    >
+                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 2 }}>
+                        {m.from === 'host'
+                          ? m.targetClientId
+                            ? `You → ${threadsMap.get(m.targetClientId)?.senderName || 'User'}`
+                            : 'You (Broadcast)'
+                          : m.senderName}{' '}
+                        •{' '}
+                        {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                      <div>{m.text}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleSendHostReply} style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  style={{ flex: 1 }}
+                  placeholder={
+                    replyTargetClientId
+                      ? `Reply to ${threadsMap.get(replyTargetClientId)?.senderName || 'user'}...`
+                      : 'Broadcast reply to all users on maintenance screen...'
+                  }
+                  value={hostReplyText}
+                  onChange={(e) => setHostReplyText(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!hostReplyText.trim()}
+                >
+                  <Send size={14} /> Reply
+                </button>
+              </form>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
