@@ -83,6 +83,7 @@ export default function HostPanelPage() {
   const [hostReplyText, setHostReplyText] = useState('');
   const [replyTargetClientId, setReplyTargetClientId] = useState(null);
   const hostChatChannelRef = useRef(null);
+  const hostChatEndRef = useRef(null);
   const [registrationsOn, setRegistrationsOn] = useState(true);
   const [togglingRegistrations, setTogglingRegistrations] = useState(false);
 
@@ -164,6 +165,11 @@ export default function HostPanelPage() {
       supabase.removeChannel(channel);
     };
   }, [isHost, chatModalOpen, toast]);
+
+  useEffect(() => {
+    if (!chatModalOpen) return;
+    hostChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [maintChatMessages.length, chatModalOpen, replyTargetClientId]);
 
   useEffect(() => {
     if (!scheduledAt && !resumeAt) return;
@@ -1421,6 +1427,7 @@ export default function HostPanelPage() {
                     </div>
                   ))
                 )}
+                <div ref={hostChatEndRef} />
               </div>
 
               <form onSubmit={handleSendHostReply} style={{ display: 'flex', gap: 8 }}>

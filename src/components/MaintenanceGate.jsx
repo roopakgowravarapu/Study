@@ -44,6 +44,7 @@ export default function MaintenanceGate({ children }) {
   const [guestName, setGuestName] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const chatChannelRef = useRef(null);
+  const maintChatEndRef = useRef(null);
   const clientIdRef = useRef(
     (() => {
       try {
@@ -212,6 +213,10 @@ export default function MaintenanceGate({ children }) {
       supabase.removeChannel(channel);
     };
   }, [effectiveMaintenanceOn, maintenance.chatOpen, isHost]);
+
+  useEffect(() => {
+    maintChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages.length]);
 
   const handleSendMaintChat = async (e) => {
     e.preventDefault();
@@ -417,6 +422,7 @@ export default function MaintenanceGate({ children }) {
                       <div>{m.text}</div>
                     </div>
                   ))}
+                  <div ref={maintChatEndRef} />
                 </div>
               )}
 
