@@ -68,51 +68,131 @@ export async function hostSetSpaceMemberVerified(spaceId, userId, verified) {
   if (error) throw error;
 }
 
-const SCHEDULE_PREFIX_RE = /^\[\[MAINT_SCHED:(\d+)\]\]/;
+const LEGACY_SCHEDULE_PREFIX_RE = /^\[\[MAINT_SCHED:(\d+)\]\]/;
+const META_PREFIX_RE = /^\[\[MAINT_META:(\{[^\]]*\})\]\]/;
 
 export function parseMaintenancePayload(rawMessage) {
   const text = typeof rawMessage === 'string' ? rawMessage : '';
-  const match = text.match(SCHEDULE_PREFIX_RE);
-  if (!match) {
+  const defaultMsg = 'The server is currently under maintenance. Please check back shortly.';
+
+  const metaMatch = text.match(META_PREFIX_RE);
+  if (metaMatch) {
+    try {
+      const meta = JSON.parse(metaMatch[1]);
+      const clean = text.replace(META_PREFIX_RE, '').trim();
+      return {
+        scheduledAt: Number.isFinite(Number(meta.stopAt)) && Number(meta.stopAt) > 0 ? Number(meta.stopAt) : null,
+        resumeAt: Number.isFinite(Number(meta.resumeAt)) && Number(meta.resumeAt) > 0 ? Number(meta.resumeAt) : null,
+        showResumeTime: Boolean(meta.showResumeTime),
+        showResumeCountdown: Boolean(meta.showResumeCountdown),
+        message: clean || defaultMsg,
+      };
+    } catch {
+      // fall through to default
+    }
+  }
+
+  const legacyMatch = text.match(LEGACY_SCHEDULE_PREFIX_RE);
+  if (legacyMatch) {
+    const ts = Number(legacyMatch[1]);
+    const clean = text.replace(LEGACY_SCHEDULE_PREFIX_RE, '').trim();
     return {
-      scheduledAt: null,
-      message: text || 'The server is currently under maintenance. Please check back shortly.',
+      scheduledAt: Number.isFinite(ts) && ts > 0 ? ts : null,
+      resumeAt: null,
+      showResumeTime: false,
+      showResumeCountdown: false,
+      message: clean || defaultMsg,
     };
   }
-  const ts = Number(match[1]);
-  const clean = text.replace(SCHEDULE_PREFIX_RE, '').trim();
+
   return {
-    scheduledAt: Number.isFinite(ts) && ts > 0 ? ts : null,
-    message: clean || 'The server is currently under maintenance. Please check back shortly.',
+    scheduledAt: null,
+    resumeAt: null,
+    showResumeTime: false,
+    showResumeCountdown: false,
+    message: text || defaultMsg,
   };
 }
 
-export function encodeMaintenancePayload(message, scheduledAt = null) {
-  const clean = (message || '').replace(SCHEDULE_PREFIX_RE, '').trim();
-  if (scheduledAt && Number.isFinite(Number(scheduledAt))) {
-    return `[[MAINT_SCHED:${Math.round(Number(scheduledAt))}]]${clean}`;
+export function encodeMaintenancePayload(message, options = {}) {
+  const clean = (message || '')
+    .replace(META_PREFIX_RE, '')
+    .replace(LEGACY_SCHEDULE_PREFIX_RE, '')
+    .trim();
+
+  // Support legacy numeric argument or options object
+  const opts =
+    typeof options === 'number'
+      ? { stopAt: options }
+      : options && typeof options === 'object'
+      ? options
+      : {};
+
+  const stopAt = opts.stopAt && Number.isFinite(Number(opts.stopAt)) ? Math.round(Number(opts.stopAt)) : null;
+  const resumeAt = opts.resumeAt && Number.isFinite(Number(opts.resumeAt)) ? Math.round(Number(opts.resumeAt)) : null;
+  const showResumeTime = Boolean(opts.showResumeTime);
+  const showResumeCountdown = Boolean(opts.showResumeCountdown);
+
+  if (stopAt || resumeAt || showResumeTime || showResumeCountdown) {
+    const meta = JSON.stringify({
+      stopAt,
+      resumeAt,
+      showResumeTime,
+      showResumeCountdown,
+    });
+    return `[[MAINT_META:${meta}]]${clean}`;
   }
   return clean;
 }
 
 export async function getMaintenanceMode() {
-  if (!supabase) return { enabled: false, message: '', scheduledAt: null };
+  if (!supabase) {
+    return {
+      enabled: false,
+      message: '',
+      scheduledAt: null,
+      resumeAt: null,
+      showResumeTime: false,
+      showResumeCountdown: false,
+    };
+  }
   const { data, error } = await supabase
     .from('site_settings')
     .select('value')
     .eq('key', 'maintenance_mode')
     .maybeSingle();
-  if (error || !data?.value) return { enabled: false, message: '', scheduledAt: null };
+  if (error || !data?.value) {
+    return {
+      enabled: false,
+      message: '',
+      scheduledAt: null,
+      resumeAt: null,
+      showResumeTime: false,
+      showResumeCountdown: false,
+    };
+  }
   const parsed = parseMaintenancePayload(data.value.message);
   return {
     enabled: Boolean(data.value.enabled),
     message: parsed.message,
     scheduledAt: parsed.scheduledAt,
+    resumeAt: parsed.resumeAt,
+    showResumeTime: parsed.showResumeTime,
+    showResumeCountdown: parsed.showResumeCountdown,
   };
 }
 
-export async function hostSetMaintenanceMode(enabled, message, scheduledAt = null) {
-  const encoded = encodeMaintenancePayload(message, enabled ? null : scheduledAt);
+export async function hostSetMaintenanceMode(enabled, message, options = null) {
+  const opts =
+    typeof options === 'number'
+      ? { stopAt: enabled ? null : options }
+      : options && typeof options === 'object'
+      ? {
+          ...options,
+          stopAt: enabled ? null : options.stopAt ?? null,
+        }
+      : {};
+  const encoded = encodeMaintenancePayload(message, opts);
   const { data, error } = await supabase.rpc('host_set_maintenance_mode', {
     p_enabled: Boolean(enabled),
     p_message: encoded || null,

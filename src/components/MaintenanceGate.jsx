@@ -25,12 +25,21 @@ export default function MaintenanceGate({ children }) {
   const location = useLocation();
 
   const [maintenance, setMaintenance] = useState(
-    () => getLocalCached(MAINT_CACHE_KEY) || { enabled: false, message: '', scheduledAt: null }
+    () =>
+      getLocalCached(MAINT_CACHE_KEY) || {
+        enabled: false,
+        message: '',
+        scheduledAt: null,
+        resumeAt: null,
+        showResumeTime: false,
+        showResumeCountdown: false,
+      }
   );
   const [checking, setChecking] = useState(() => !getLocalCached(MAINT_CACHE_KEY));
   const [toggling, setToggling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const autoTriggeredRef = useRef(null);
+  const autoStartTriggeredRef = useRef(null);
+  const autoResumeTriggeredRef = useRef(null);
   const isHost = isHostUser(user);
 
   const loadMaintenance = useCallback(async () => {
@@ -54,36 +63,90 @@ export default function MaintenanceGate({ children }) {
     Boolean(supabase)
   );
 
-  // Live 1-second tick while maintenance is scheduled
+  // Live 1-second tick while stop or resume time is scheduled
   useEffect(() => {
-    if (!maintenance.scheduledAt || maintenance.enabled) return;
+    const hasStopTimer = Boolean(maintenance.scheduledAt && !maintenance.enabled);
+    const hasResumeTimer = Boolean(maintenance.resumeAt);
+    if (!hasStopTimer && !hasResumeTimer) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [maintenance.scheduledAt, maintenance.enabled]);
+  }, [maintenance.scheduledAt, maintenance.resumeAt, maintenance.enabled]);
 
-  // When the scheduled second arrives, persist enabled=true if Host is online
+  // When the scheduled stop second arrives, persist enabled=true if Host is online
   useEffect(() => {
     if (!maintenance.scheduledAt || maintenance.enabled) return;
     if (now < maintenance.scheduledAt) return;
-    if (autoTriggeredRef.current === maintenance.scheduledAt) return;
-    autoTriggeredRef.current = maintenance.scheduledAt;
+    if (autoStartTriggeredRef.current === maintenance.scheduledAt) return;
+    autoStartTriggeredRef.current = maintenance.scheduledAt;
 
     if (isHost) {
-      hostSetMaintenanceMode(true, maintenance.message, null)
+      const nextOpts = {
+        stopAt: null,
+        resumeAt: maintenance.resumeAt,
+        showResumeTime: maintenance.showResumeTime,
+        showResumeCountdown: maintenance.showResumeCountdown,
+      };
+      hostSetMaintenanceMode(true, maintenance.message, nextOpts)
         .then(() => {
-          const next = { enabled: true, message: maintenance.message, scheduledAt: null };
+          const next = {
+            enabled: true,
+            message: maintenance.message,
+            scheduledAt: null,
+            resumeAt: maintenance.resumeAt,
+            showResumeTime: maintenance.showResumeTime,
+            showResumeCountdown: maintenance.showResumeCountdown,
+          };
           setMaintenance(next);
           setLocalCached(MAINT_CACHE_KEY, next);
         })
         .catch(() => {});
     }
-  }, [now, maintenance.scheduledAt, maintenance.enabled, maintenance.message, isHost]);
+  }, [
+    now,
+    maintenance.scheduledAt,
+    maintenance.enabled,
+    maintenance.message,
+    maintenance.resumeAt,
+    maintenance.showResumeTime,
+    maintenance.showResumeCountdown,
+    isHost,
+  ]);
+
+  // When the scheduled website start/resume second arrives, bring site back online
+  useEffect(() => {
+    if (!maintenance.resumeAt) return;
+    if (now < maintenance.resumeAt) return;
+    if (autoResumeTriggeredRef.current === maintenance.resumeAt) return;
+    autoResumeTriggeredRef.current = maintenance.resumeAt;
+
+    if (isHost) {
+      hostSetMaintenanceMode(false, maintenance.message, null)
+        .then(() => {
+          const next = {
+            enabled: false,
+            message: maintenance.message,
+            scheduledAt: null,
+            resumeAt: null,
+            showResumeTime: false,
+            showResumeCountdown: false,
+          };
+          setMaintenance(next);
+          setLocalCached(MAINT_CACHE_KEY, next);
+          toast('Scheduled maintenance ended. Website is back online.', 'success');
+        })
+        .catch(() => {});
+    }
+  }, [now, maintenance.resumeAt, maintenance.message, isHost, toast]);
 
   const scheduledRemainingMs =
     maintenance.scheduledAt && !maintenance.enabled ? maintenance.scheduledAt - now : null;
-  const effectiveMaintenanceOn =
-    maintenance.enabled || (maintenance.scheduledAt && now >= maintenance.scheduledAt);
+  const resumeExpired = Boolean(maintenance.resumeAt && now >= maintenance.resumeAt);
+  const rawMaintenanceOn =
+    maintenance.enabled || Boolean(maintenance.scheduledAt && now >= maintenance.scheduledAt);
+  const effectiveMaintenanceOn = rawMaintenanceOn && !resumeExpired;
+  const resumeRemainingMs =
+    effectiveMaintenanceOn && maintenance.resumeAt ? Math.max(0, maintenance.resumeAt - now) : null;
 
   const handleTurnOff = async () => {
     setToggling(true);
@@ -154,6 +217,42 @@ export default function MaintenanceGate({ children }) {
             {maintenance.message ||
               'The server is currently under maintenance. Please check back shortly.'}
           </p>
+
+          {maintenance.resumeAt && (maintenance.showResumeTime || maintenance.showResumeCountdown) && (
+            <div
+              style={{
+                marginTop: 18,
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 13.5,
+              }}
+            >
+              {maintenance.showResumeTime && (
+                <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
+                  Website starts at:{' '}
+                  <strong>
+                    {new Date(maintenance.resumeAt).toLocaleString([], {
+                      dateStyle: 'medium',
+                      timeStyle: 'medium',
+                    })}
+                  </strong>
+                </div>
+              )}
+              {maintenance.showResumeCountdown && resumeRemainingMs !== null && (
+                <div style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+                  Starts in{' '}
+                  <strong style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>
+                    {formatCountdown(resumeRemainingMs)}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
