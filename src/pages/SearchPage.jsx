@@ -6,7 +6,8 @@ import { useToast } from '../context/ToastContext';
 import { globalSearch } from '../services/socialService';
 import { getPreviewSignedUrl, downloadFileResource } from '../services/resourcesService';
 import Avatar from '../components/Avatar';
-import { formatDate, getFileCategory, isOfficeDocument } from '../utils/formatters';
+import PptPreviewModal from '../components/PptPreviewModal';
+import { formatDate, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
 
 export default function SearchPage() {
   const { user } = useAuth();
@@ -16,6 +17,7 @@ export default function SearchPage() {
 
   const initialQ = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQ);
+  const [pptPreviewResource, setPptPreviewResource] = useState(null);
   const [results, setResults] = useState({
     subjects: [],
     spaces: [],
@@ -42,6 +44,10 @@ export default function SearchPage() {
   };
 
   const handlePreview = async (res) => {
+    if (res.resource_type === 'file' && isPresentationFile(res.mime_type, res.file_name)) {
+      setPptPreviewResource(res);
+      return;
+    }
     try {
       const url = await getPreviewSignedUrl(res, user.id);
       const targetUrl =
@@ -282,6 +288,13 @@ export default function SearchPage() {
             )}
         </div>
       )}
+
+      <PptPreviewModal
+        isOpen={Boolean(pptPreviewResource)}
+        onClose={() => setPptPreviewResource(null)}
+        resource={pptPreviewResource}
+        getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
+      />
     </div>
   );
 }

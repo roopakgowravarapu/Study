@@ -7,7 +7,8 @@ import {
   getPreviewSignedUrl,
   downloadFileResource,
 } from '../services/resourcesService';
-import { formatDate, formatFileSize, getFileCategory, isOfficeDocument } from '../utils/formatters';
+import { formatDate, formatFileSize, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
+import PptPreviewModal from '../components/PptPreviewModal';
 
 export default function RecentResourcesPage() {
   const { user } = useAuth();
@@ -16,6 +17,7 @@ export default function RecentResourcesPage() {
   const [items, setItems] = useState([]);
   const [sortBy, setSortBy] = useState('accessed'); // 'accessed' | 'name' | 'created' | 'type'
   const [loading, setLoading] = useState(true);
+  const [pptPreviewResource, setPptPreviewResource] = useState(null);
 
   useEffect(() => {
     if (!user) return;
@@ -45,6 +47,10 @@ export default function RecentResourcesPage() {
   }, [items, sortBy]);
 
   const handlePreview = async (res) => {
+    if (res.resource_type === 'file' && isPresentationFile(res.mime_type, res.file_name)) {
+      setPptPreviewResource(res);
+      return;
+    }
     try {
       const url = await getPreviewSignedUrl(res, user.id);
       const targetUrl =
@@ -180,6 +186,13 @@ export default function RecentResourcesPage() {
           </table>
         </div>
       )}
+
+      <PptPreviewModal
+        isOpen={Boolean(pptPreviewResource)}
+        onClose={() => setPptPreviewResource(null)}
+        resource={pptPreviewResource}
+        getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
+      />
     </div>
   );
 }

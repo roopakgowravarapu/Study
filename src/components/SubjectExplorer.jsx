@@ -53,7 +53,9 @@ import {
   getFileCategory,
   isBrowserPreviewable,
   isOfficeDocument,
+  isPresentationFile,
 } from '../utils/formatters';
+import PptPreviewModal from './PptPreviewModal';
 import { getBannerUrl } from '../utils/banners';
 import { getCached, getLocalCached, setLocalCached } from '../utils/cache';
 import { useRealtimeTables } from '../utils/realtime';
@@ -68,6 +70,7 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
   const [resources, setResources] = useState([]);
   const [currentFolderId, setCurrentFolderId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pptPreviewResource, setPptPreviewResource] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -484,6 +487,11 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
       } catch (err) {
         toast(err.message || 'Unable to open link.', 'error');
       }
+      return;
+    }
+
+    if (isPresentationFile(res.mime_type, res.file_name)) {
+      setPptPreviewResource(res);
       return;
     }
 
@@ -1442,6 +1450,13 @@ export default function SubjectExplorer({ subjectId, spaceContext = null, member
         subjectId={subjectId}
         folderId={currentFolderId}
         onImported={loadData}
+      />
+
+      <PptPreviewModal
+        isOpen={Boolean(pptPreviewResource)}
+        onClose={() => setPptPreviewResource(null)}
+        resource={pptPreviewResource}
+        getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
       />
     </div>
   );

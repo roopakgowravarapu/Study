@@ -44,7 +44,9 @@ import {
   getFileCategory,
   isBrowserPreviewable,
   isOfficeDocument,
+  isPresentationFile,
 } from '../utils/formatters';
+import PptPreviewModal from './PptPreviewModal';
 
 export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const { user } = useAuth();
@@ -76,6 +78,7 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const [renamingResource, setRenamingResource] = useState(null);
   const [resourceNameInput, setResourceNameInput] = useState('');
   const [previewFallbackResource, setPreviewFallbackResource] = useState(null);
+  const [pptPreviewResource, setPptPreviewResource] = useState(null);
   const [classroomImportOpen, setClassroomImportOpen] = useState(() => {
     const flag = takeClassroomReopenFlag();
     return flag === 'space-common';
@@ -348,6 +351,10 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
   const handlePreview = async (res) => {
     if (res.resource_type === 'link') {
       window.open(res.external_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (isPresentationFile(res.mime_type, res.file_name)) {
+      setPptPreviewResource(res);
       return;
     }
     const nativePreview = isBrowserPreviewable(res.mime_type, res.file_name);
@@ -987,6 +994,13 @@ export default function SpaceCommonExplorer({ spaceId, isSpaceOwner }) {
           })
         }
         onImported={loadCommon}
+      />
+
+      <PptPreviewModal
+        isOpen={Boolean(pptPreviewResource)}
+        onClose={() => setPptPreviewResource(null)}
+        resource={pptPreviewResource}
+        getSignedUrl={(r) => getSpaceCommonPreviewUrl(r)}
       />
     </div>
   );

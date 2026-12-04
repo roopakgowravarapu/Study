@@ -67,6 +67,15 @@ export function isBrowserPreviewable(mimeType = '', fileName = '') {
   return false;
 }
 
+export function isPresentationFile(mimeType = '', fileName = '') {
+  const lower = fileName.toLowerCase();
+  return (
+    /\.(pptx?)$/.test(lower) ||
+    mimeType.includes('presentationml') ||
+    mimeType.includes('ms-powerpoint')
+  );
+}
+
 export function isOfficeDocument(mimeType = '', fileName = '') {
   const lower = fileName.toLowerCase();
   return (
