@@ -279,7 +279,7 @@ export default function MaintenanceGate({ children }) {
 
   return (
     <>
-      {scheduledRemainingMs !== null && scheduledRemainingMs > 0 && (
+      {isHost && scheduledRemainingMs !== null && scheduledRemainingMs > 0 && (
         <div
           style={{
             backgroundColor: '#eff6ff',
