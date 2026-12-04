@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Shield,
@@ -14,7 +14,10 @@ import {
   Wrench,
   Clock,
   X,
+  MessageSquare,
+  Send,
 } from 'lucide-react';
+import { supabase } from '../supabase/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
@@ -66,6 +69,20 @@ export default function HostPanelPage() {
   const [schedNow, setSchedNow] = useState(() => Date.now());
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
   const [previewMaintOpen, setPreviewMaintOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatModalOpen, setChatModalOpen] = useState(false);
+  const [maintChatMessages, setMaintChatMessages] = useState(() => {
+    try {
+      const raw = localStorage.getItem('studyspace_maint_chat_host');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [hostReplyText, setHostReplyText] = useState('');
+  const [replyTargetClientId, setReplyTargetClientId] = useState(null);
+  const hostChatChannelRef = useRef(null);
   const [registrationsOn, setRegistrationsOn] = useState(true);
   const [togglingRegistrations, setTogglingRegistrations] = useState(false);
 
@@ -90,6 +107,7 @@ export default function HostPanelPage() {
       setMaintenanceOn(Boolean(maint?.enabled));
       setScheduledAt(maint?.scheduledAt || null);
       setResumeAt(maint?.resumeAt || null);
+      setChatOpen(Boolean(maint?.chatOpen));
       if (maint?.resumeAt) {
         setShowResumeTime(Boolean(maint?.showResumeTime));
         setShowResumeCountdown(Boolean(maint?.showResumeCountdown));
@@ -108,6 +126,44 @@ export default function HostPanelPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Listen for incoming Maintenance Chat messages from users
+  useEffect(() => {
+    if (!isHost || !supabase) return;
+    const channel = supabase.channel('studyspace-maintenance-chat', {
+      config: { broadcast: { self: false } },
+    });
+    channel
+      .on('broadcast', { event: 'user_msg' }, ({ payload }) => {
+        if (!payload?.text) return;
+        const entry = {
+          id: payload.id || `u_${Date.now()}`,
+          from: 'user',
+          clientId: payload.clientId || null,
+          senderName: payload.senderName || 'Student',
+          text: payload.text,
+          createdAt: payload.createdAt || Date.now(),
+        };
+        setMaintChatMessages((prev) => {
+          const next = [...prev, entry].slice(-80);
+          try {
+            localStorage.setItem('studyspace_maint_chat_host', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        if (!chatModalOpen) {
+          setUnreadChatCount((c) => c + 1);
+          toast(`Maintenance message from ${entry.senderName}: "${entry.text}"`, 'info');
+        }
+        if (entry.clientId) setReplyTargetClientId(entry.clientId);
+      })
+      .subscribe();
+    hostChatChannelRef.current = channel;
+    return () => {
+      hostChatChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [isHost, chatModalOpen, toast]);
 
   useEffect(() => {
     if (!scheduledAt && !resumeAt) return;
@@ -171,8 +227,15 @@ export default function HostPanelPage() {
             resumeAt: resumeAt && resumeAt > Date.now() ? resumeAt : null,
             showResumeTime,
             showResumeCountdown,
+            chatOpen,
           }
-        : null;
+        : {
+            stopAt: null,
+            resumeAt: null,
+            showResumeTime: false,
+            showResumeCountdown: false,
+            chatOpen,
+          };
       await hostSetMaintenanceMode(next, maintenanceMsg, opts);
       setMaintenanceOn(next);
       setScheduledAt(null);
@@ -243,6 +306,7 @@ export default function HostPanelPage() {
         resumeAt: startMs,
         showResumeTime,
         showResumeCountdown,
+        chatOpen,
       });
       setScheduledAt(nextEnabled ? null : stopMs);
       setResumeAt(startMs);
@@ -258,7 +322,7 @@ export default function HostPanelPage() {
   const handleCancelSchedule = async () => {
     setTogglingMaintenance(true);
     try {
-      await hostSetMaintenanceMode(maintenanceOn, maintenanceMsg, null);
+      await hostSetMaintenanceMode(maintenanceOn, maintenanceMsg, { chatOpen });
       setScheduledAt(null);
       setResumeAt(null);
       toast('Maintenance schedule cleared.', 'success');
@@ -266,6 +330,62 @@ export default function HostPanelPage() {
       toast(err.message || 'Could not clear schedule.', 'error');
     } finally {
       setTogglingMaintenance(false);
+    }
+  };
+
+  const handleToggleMaintenanceChat = async () => {
+    const nextChat = !chatOpen;
+    setTogglingMaintenance(true);
+    try {
+      await hostSetMaintenanceMode(maintenanceOn, maintenanceMsg, {
+        stopAt: maintenanceOn ? null : scheduledAt,
+        resumeAt,
+        showResumeTime,
+        showResumeCountdown,
+        chatOpen: nextChat,
+      });
+      setChatOpen(nextChat);
+      toast(
+        nextChat
+          ? 'Maintenance Chat is now OPEN — users can text you on the maintenance screen.'
+          : 'Maintenance Chat is now CLOSED.',
+        nextChat ? 'success' : 'info'
+      );
+    } catch (err) {
+      toast(err.message || 'Could not update maintenance chat.', 'error');
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
+
+  const handleSendHostReply = async (e) => {
+    e.preventDefault();
+    const text = hostReplyText.trim();
+    if (!text || !hostChatChannelRef.current) return;
+    const reply = {
+      id: `h_${Date.now()}`,
+      from: 'host',
+      senderName: 'Host',
+      targetClientId: replyTargetClientId || null,
+      text,
+      createdAt: Date.now(),
+    };
+    try {
+      await hostChatChannelRef.current.send({
+        type: 'broadcast',
+        event: 'host_reply',
+        payload: reply,
+      });
+      setMaintChatMessages((prev) => {
+        const next = [...prev, reply].slice(-80);
+        try {
+          localStorage.setItem('studyspace_maint_chat_host', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setHostReplyText('');
+    } catch {
+      toast('Could not send reply.', 'error');
     }
   };
 
@@ -431,6 +551,26 @@ export default function HostPanelPage() {
               : registrationsOn
               ? 'Registrations: ON'
               : 'Registrations: OFF'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${chatOpen ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={handleToggleMaintenanceChat}
+            disabled={togglingMaintenance}
+          >
+            <MessageSquare size={14} />
+            {chatOpen ? 'Chat: OPEN' : 'Chat: CLOSED'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setChatModalOpen(true);
+              setUnreadChatCount(0);
+            }}
+          >
+            <MessageSquare size={14} />
+            Messages{unreadChatCount > 0 ? ` (${unreadChatCount})` : maintChatMessages.length > 0 ? ` (${maintChatMessages.length})` : ''}
           </button>
           <input
             type="text"
@@ -1143,6 +1283,115 @@ export default function HostPanelPage() {
               )}
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* Host Maintenance Chat Pop-Up Modal */}
+      <Modal
+        isOpen={chatModalOpen}
+        onClose={() => setChatModalOpen(false)}
+        title={`Maintenance Chat (${chatOpen ? 'OPEN' : 'CLOSED'})`}
+        maxWidth={540}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {chatOpen
+                ? 'Users on the maintenance screen can text you live here.'
+                : 'Chat is currently closed for users. Click Chat: OPEN to allow messages.'}
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${chatOpen ? 'btn-danger' : 'btn-primary'}`}
+                onClick={handleToggleMaintenanceChat}
+                disabled={togglingMaintenance}
+              >
+                {chatOpen ? 'Close Chat' : 'Open Chat'}
+              </button>
+              {maintChatMessages.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setMaintChatMessages([]);
+                    localStorage.removeItem('studyspace_maint_chat_host');
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              height: 280,
+              overflowY: 'auto',
+              padding: 12,
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            {maintChatMessages.length === 0 ? (
+              <div style={{ margin: 'auto', color: 'var(--text-muted)', fontSize: 13 }}>
+                No maintenance messages yet.
+              </div>
+            ) : (
+              maintChatMessages.map((m) => (
+                <div
+                  key={m.id}
+                  onClick={() => m.clientId && setReplyTargetClientId(m.clientId)}
+                  style={{
+                    alignSelf: m.from === 'host' ? 'flex-end' : 'flex-start',
+                    maxWidth: '82%',
+                    padding: '8px 11px',
+                    borderRadius: 10,
+                    fontSize: 13,
+                    cursor: m.clientId ? 'pointer' : 'default',
+                    backgroundColor:
+                      m.from === 'host' ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                    border:
+                      replyTargetClientId && m.clientId === replyTargetClientId
+                        ? '1px solid var(--accent)'
+                        : '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 2 }}>
+                    {m.from === 'host' ? 'You (Host)' : m.senderName} •{' '}
+                    {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </div>
+                  <div>{m.text}</div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleSendHostReply} style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              className="form-input"
+              style={{ flex: 1 }}
+              placeholder={
+                replyTargetClientId
+                  ? 'Reply to selected user...'
+                  : 'Broadcast reply to users on maintenance screen...'
+              }
+              value={hostReplyText}
+              onChange={(e) => setHostReplyText(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!hostReplyText.trim()}
+            >
+              <Send size={14} /> Reply
+            </button>
+          </form>
         </div>
       </Modal>
     </div>

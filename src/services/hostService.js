@@ -85,6 +85,7 @@ export function parseMaintenancePayload(rawMessage) {
         resumeAt: Number.isFinite(Number(meta.resumeAt)) && Number(meta.resumeAt) > 0 ? Number(meta.resumeAt) : null,
         showResumeTime: Boolean(meta.showResumeTime),
         showResumeCountdown: Boolean(meta.showResumeCountdown),
+        chatOpen: Boolean(meta.chatOpen),
         message: clean || defaultMsg,
       };
     } catch {
@@ -101,6 +102,7 @@ export function parseMaintenancePayload(rawMessage) {
       resumeAt: null,
       showResumeTime: false,
       showResumeCountdown: false,
+      chatOpen: false,
       message: clean || defaultMsg,
     };
   }
@@ -110,6 +112,7 @@ export function parseMaintenancePayload(rawMessage) {
     resumeAt: null,
     showResumeTime: false,
     showResumeCountdown: false,
+    chatOpen: false,
     message: text || defaultMsg,
   };
 }
@@ -132,13 +135,15 @@ export function encodeMaintenancePayload(message, options = {}) {
   const resumeAt = opts.resumeAt && Number.isFinite(Number(opts.resumeAt)) ? Math.round(Number(opts.resumeAt)) : null;
   const showResumeTime = Boolean(opts.showResumeTime);
   const showResumeCountdown = Boolean(opts.showResumeCountdown);
+  const chatOpen = Boolean(opts.chatOpen);
 
-  if (stopAt || resumeAt || showResumeTime || showResumeCountdown) {
+  if (stopAt || resumeAt || showResumeTime || showResumeCountdown || chatOpen) {
     const meta = JSON.stringify({
       stopAt,
       resumeAt,
       showResumeTime,
       showResumeCountdown,
+      chatOpen,
     });
     return `[[MAINT_META:${meta}]]${clean}`;
   }
@@ -154,6 +159,7 @@ export async function getMaintenanceMode() {
       resumeAt: null,
       showResumeTime: false,
       showResumeCountdown: false,
+      chatOpen: false,
     };
   }
   const { data, error } = await supabase
@@ -169,6 +175,7 @@ export async function getMaintenanceMode() {
       resumeAt: null,
       showResumeTime: false,
       showResumeCountdown: false,
+      chatOpen: false,
     };
   }
   const parsed = parseMaintenancePayload(data.value.message);
@@ -179,6 +186,7 @@ export async function getMaintenanceMode() {
     resumeAt: parsed.resumeAt,
     showResumeTime: parsed.showResumeTime,
     showResumeCountdown: parsed.showResumeCountdown,
+    chatOpen: parsed.chatOpen,
   };
 }
 
@@ -207,6 +215,7 @@ export async function hostSetMaintenanceMode(enabled, message, options = null) {
     resumeAt: parsed.resumeAt,
     showResumeTime: parsed.showResumeTime,
     showResumeCountdown: parsed.showResumeCountdown,
+    chatOpen: parsed.chatOpen,
   };
   try {
     window.dispatchEvent(new CustomEvent('studyspace:maintenance-updated', { detail: state }));

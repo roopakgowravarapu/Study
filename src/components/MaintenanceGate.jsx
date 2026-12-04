@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Wrench, Power, Clock } from 'lucide-react';
+import { Wrench, Power, Clock, MessageSquare, Send } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
@@ -20,7 +20,7 @@ function formatCountdown(ms) {
 }
 
 export default function MaintenanceGate({ children }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const location = useLocation();
 
@@ -33,11 +33,30 @@ export default function MaintenanceGate({ children }) {
         resumeAt: null,
         showResumeTime: false,
         showResumeCountdown: false,
+        chatOpen: false,
       }
   );
   const [checking, setChecking] = useState(() => !getLocalCached(MAINT_CACHE_KEY));
   const [toggling, setToggling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatText, setChatText] = useState('');
+  const [guestName, setGuestName] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const chatChannelRef = useRef(null);
+  const clientIdRef = useRef(
+    (() => {
+      try {
+        const existing = sessionStorage.getItem('ss_maint_client_id');
+        if (existing) return existing;
+        const id = `u_${Math.random().toString(36).slice(2, 10)}`;
+        sessionStorage.setItem('ss_maint_client_id', id);
+        return id;
+      } catch {
+        return `u_${Math.random().toString(36).slice(2, 10)}`;
+      }
+    })()
+  );
   const autoStartTriggeredRef = useRef(null);
   const autoResumeTriggeredRef = useRef(null);
   const isHost = isHostUser(user);
@@ -101,6 +120,7 @@ export default function MaintenanceGate({ children }) {
         resumeAt: maintenance.resumeAt,
         showResumeTime: maintenance.showResumeTime,
         showResumeCountdown: maintenance.showResumeCountdown,
+        chatOpen: maintenance.chatOpen,
       };
       hostSetMaintenanceMode(true, maintenance.message, nextOpts)
         .then(() => {
@@ -111,6 +131,7 @@ export default function MaintenanceGate({ children }) {
             resumeAt: maintenance.resumeAt,
             showResumeTime: maintenance.showResumeTime,
             showResumeCountdown: maintenance.showResumeCountdown,
+            chatOpen: maintenance.chatOpen,
           };
           setMaintenance(next);
           setLocalCached(MAINT_CACHE_KEY, next);
@@ -162,6 +183,67 @@ export default function MaintenanceGate({ children }) {
   const effectiveMaintenanceOn = rawMaintenanceOn && !resumeExpired;
   const resumeRemainingMs =
     effectiveMaintenanceOn && maintenance.resumeAt ? Math.max(0, maintenance.resumeAt - now) : null;
+
+  // Subscribe to Maintenance Chat Broadcast when maintenance is active & chat is open for non-host users
+  useEffect(() => {
+    if (!supabase || !effectiveMaintenanceOn || !maintenance.chatOpen || isHost) return;
+    const channel = supabase.channel('studyspace-maintenance-chat', {
+      config: { broadcast: { self: false } },
+    });
+    channel
+      .on('broadcast', { event: 'host_reply' }, ({ payload }) => {
+        if (!payload?.text) return;
+        if (payload.targetClientId && payload.targetClientId !== clientIdRef.current) return;
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: payload.id || `h_${Date.now()}`,
+            from: 'host',
+            senderName: 'Host',
+            text: payload.text,
+            createdAt: payload.createdAt || Date.now(),
+          },
+        ]);
+      })
+      .subscribe();
+    chatChannelRef.current = channel;
+    return () => {
+      chatChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [effectiveMaintenanceOn, maintenance.chatOpen, isHost]);
+
+  const handleSendMaintChat = async (e) => {
+    e.preventDefault();
+    const text = chatText.trim();
+    if (!text || !chatChannelRef.current) return;
+    const senderName =
+      profile?.nickname ||
+      user?.email?.split('@')[0] ||
+      guestName.trim() ||
+      'Student';
+    const msg = {
+      id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      clientId: clientIdRef.current,
+      senderName,
+      text,
+      createdAt: Date.now(),
+    };
+    setSendingChat(true);
+    try {
+      await chatChannelRef.current.send({
+        type: 'broadcast',
+        event: 'user_msg',
+        payload: msg,
+      });
+      setChatMessages((prev) => [...prev, { ...msg, from: 'me' }]);
+      setChatText('');
+    } catch {
+      toast('Could not send message right now.', 'error');
+    } finally {
+      setSendingChat(false);
+    }
+  };
 
   const handleTurnOff = async () => {
     setToggling(true);
@@ -270,6 +352,91 @@ export default function MaintenanceGate({ children }) {
                   </strong>
                 </div>
               )}
+            </div>
+          )}
+
+          {maintenance.chatOpen && (
+            <div
+              style={{
+                marginTop: 20,
+                padding: 14,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13.5 }}>
+                <MessageSquare size={15} color="var(--accent)" /> Message the Host
+              </div>
+
+              {!user && (
+                <input
+                  type="text"
+                  className="form-input"
+                  style={{ padding: '6px 10px', fontSize: 13 }}
+                  placeholder="Your name (optional)"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                />
+              )}
+
+              {chatMessages.length > 0 && (
+                <div
+                  style={{
+                    maxHeight: 160,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    padding: 6,
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  {chatMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      style={{
+                        alignSelf: m.from === 'me' ? 'flex-end' : 'flex-start',
+                        maxWidth: '85%',
+                        padding: '6px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        backgroundColor: m.from === 'me' ? 'var(--accent-subtle)' : 'var(--bg-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 2 }}>
+                        {m.from === 'me' ? 'You' : 'Host'}
+                      </div>
+                      <div>{m.text}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form onSubmit={handleSendMaintChat} style={{ display: 'flex', gap: 6 }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  style={{ flex: 1, padding: '7px 10px', fontSize: 13 }}
+                  placeholder="Type a message to the Host..."
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={sendingChat || !chatText.trim()}
+                >
+                  <Send size={13} /> Send
+                </button>
+              </form>
             </div>
           )}
         </div>
