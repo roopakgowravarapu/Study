@@ -68,26 +68,54 @@ export async function hostSetSpaceMemberVerified(spaceId, userId, verified) {
   if (error) throw error;
 }
 
+const SCHEDULE_PREFIX_RE = /^\[\[MAINT_SCHED:(\d+)\]\]/;
+
+export function parseMaintenancePayload(rawMessage) {
+  const text = typeof rawMessage === 'string' ? rawMessage : '';
+  const match = text.match(SCHEDULE_PREFIX_RE);
+  if (!match) {
+    return {
+      scheduledAt: null,
+      message: text || 'The server is currently under maintenance. Please check back shortly.',
+    };
+  }
+  const ts = Number(match[1]);
+  const clean = text.replace(SCHEDULE_PREFIX_RE, '').trim();
+  return {
+    scheduledAt: Number.isFinite(ts) && ts > 0 ? ts : null,
+    message: clean || 'The server is currently under maintenance. Please check back shortly.',
+  };
+}
+
+export function encodeMaintenancePayload(message, scheduledAt = null) {
+  const clean = (message || '').replace(SCHEDULE_PREFIX_RE, '').trim();
+  if (scheduledAt && Number.isFinite(Number(scheduledAt))) {
+    return `[[MAINT_SCHED:${Math.round(Number(scheduledAt))}]]${clean}`;
+  }
+  return clean;
+}
+
 export async function getMaintenanceMode() {
-  if (!supabase) return { enabled: false, message: '' };
+  if (!supabase) return { enabled: false, message: '', scheduledAt: null };
   const { data, error } = await supabase
     .from('site_settings')
     .select('value')
     .eq('key', 'maintenance_mode')
     .maybeSingle();
-  if (error || !data?.value) return { enabled: false, message: '' };
+  if (error || !data?.value) return { enabled: false, message: '', scheduledAt: null };
+  const parsed = parseMaintenancePayload(data.value.message);
   return {
     enabled: Boolean(data.value.enabled),
-    message:
-      data.value.message ||
-      'The server is currently under maintenance. Please check back shortly.',
+    message: parsed.message,
+    scheduledAt: parsed.scheduledAt,
   };
 }
 
-export async function hostSetMaintenanceMode(enabled, message) {
+export async function hostSetMaintenanceMode(enabled, message, scheduledAt = null) {
+  const encoded = encodeMaintenancePayload(message, enabled ? null : scheduledAt);
   const { data, error } = await supabase.rpc('host_set_maintenance_mode', {
     p_enabled: Boolean(enabled),
-    p_message: message || null,
+    p_message: encoded || null,
   });
   if (error) throw error;
   return data;

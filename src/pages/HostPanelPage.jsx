@@ -12,6 +12,8 @@ import {
   ExternalLink,
   BadgeCheck,
   Wrench,
+  Clock,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -51,6 +53,11 @@ export default function HostPanelPage() {
   const [saving, setSaving] = useState(false);
   const [maintenanceOn, setMaintenanceOn] = useState(false);
   const [maintenanceMsg, setMaintenanceMsg] = useState('');
+  const [scheduledAt, setScheduledAt] = useState(null);
+  const [schedMins, setSchedMins] = useState('1');
+  const [schedSecs, setSchedSecs] = useState('0');
+  const [schedDateTime, setSchedDateTime] = useState('');
+  const [schedNow, setSchedNow] = useState(() => Date.now());
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
   const [registrationsOn, setRegistrationsOn] = useState(true);
   const [togglingRegistrations, setTogglingRegistrations] = useState(false);
@@ -74,6 +81,7 @@ export default function HostPanelPage() {
       ]);
       setData(res || { users: [], spaces: [], blocked: [] });
       setMaintenanceOn(Boolean(maint?.enabled));
+      setScheduledAt(maint?.scheduledAt || null);
       setRegistrationsOn(regEnabled !== false);
       setMaintenanceMsg(
         maint?.message || 'The server is currently under maintenance. Please check back shortly.'
@@ -88,6 +96,20 @@ export default function HostPanelPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!scheduledAt || maintenanceOn) return;
+    setSchedNow(Date.now());
+    const id = setInterval(() => {
+      const nowMs = Date.now();
+      setSchedNow(nowMs);
+      if (nowMs >= scheduledAt) {
+        setMaintenanceOn(true);
+        setScheduledAt(null);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [scheduledAt, maintenanceOn]);
 
   if (!isHost) {
     return (
@@ -126,8 +148,9 @@ export default function HostPanelPage() {
     const next = overrideEnabled === null ? !maintenanceOn : overrideEnabled;
     setTogglingMaintenance(true);
     try {
-      await hostSetMaintenanceMode(next, maintenanceMsg);
+      await hostSetMaintenanceMode(next, maintenanceMsg, null);
       setMaintenanceOn(next);
+      setScheduledAt(null);
       toast(
         next
           ? 'Maintenance Mode enabled. Users now see your maintenance message.'
@@ -139,6 +162,62 @@ export default function HostPanelPage() {
     } finally {
       setTogglingMaintenance(false);
     }
+  };
+
+  const handleScheduleMaintenance = async () => {
+    let targetMs = null;
+    if (schedDateTime) {
+      const parsed = new Date(schedDateTime).getTime();
+      if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+        toast('Please pick a future date & time.', 'error');
+        return;
+      }
+      targetMs = parsed;
+    } else {
+      const mins = Math.max(0, parseInt(schedMins || '0', 10) || 0);
+      const secs = Math.max(0, parseInt(schedSecs || '0', 10) || 0);
+      const totalMs = (mins * 60 + secs) * 1000;
+      if (totalMs <= 0) {
+        toast('Enter at least 1 second or pick a future time.', 'error');
+        return;
+      }
+      targetMs = Date.now() + totalMs;
+    }
+
+    setTogglingMaintenance(true);
+    try {
+      await hostSetMaintenanceMode(false, maintenanceMsg, targetMs);
+      setMaintenanceOn(false);
+      setScheduledAt(targetMs);
+      setSchedNow(Date.now());
+      toast('Maintenance scheduled. Live countdown started.', 'info');
+    } catch (err) {
+      toast(err.message || 'Could not schedule maintenance.', 'error');
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
+
+  const handleCancelSchedule = async () => {
+    setTogglingMaintenance(true);
+    try {
+      await hostSetMaintenanceMode(false, maintenanceMsg, null);
+      setScheduledAt(null);
+      toast('Scheduled maintenance cancelled.', 'success');
+    } catch (err) {
+      toast(err.message || 'Could not cancel schedule.', 'error');
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
+
+  const formatSchedCountdown = (ms) => {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   };
 
   const handleRenameSubmit = async (e) => {
@@ -350,6 +429,97 @@ export default function HostPanelPage() {
           </div>
         </div>
       </div>
+
+      {/* Scheduled Maintenance Bar (exact minutes / seconds or clock time) */}
+      {!maintenanceOn && (
+        <div
+          className="surface-card"
+          style={{
+            padding: '12px 16px',
+            marginBottom: 18,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+              <Clock size={15} color="var(--accent)" /> Schedule Maintenance:
+            </span>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
+              <input
+                type="number"
+                min="0"
+                max="1440"
+                className="form-input"
+                style={{ width: 68, padding: '5px 8px', fontSize: 13 }}
+                value={schedMins}
+                onChange={(e) => {
+                  setSchedMins(e.target.value);
+                  if (schedDateTime) setSchedDateTime('');
+                }}
+                aria-label="Schedule minutes"
+              />
+              <span>min</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
+              <input
+                type="number"
+                min="0"
+                max="59"
+                className="form-input"
+                style={{ width: 64, padding: '5px 8px', fontSize: 13 }}
+                value={schedSecs}
+                onChange={(e) => {
+                  setSchedSecs(e.target.value);
+                  if (schedDateTime) setSchedDateTime('');
+                }}
+                aria-label="Schedule seconds"
+              />
+              <span>sec</span>
+            </label>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>or exact time:</span>
+            <input
+              type="datetime-local"
+              step="1"
+              className="form-input"
+              style={{ width: 215, padding: '5px 8px', fontSize: 12.5 }}
+              value={schedDateTime}
+              onChange={(e) => setSchedDateTime(e.target.value)}
+              aria-label="Exact maintenance date and time"
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleScheduleMaintenance}
+              disabled={togglingMaintenance}
+            >
+              <Clock size={13} /> {scheduledAt ? 'Reschedule' : 'Schedule'}
+            </button>
+          </div>
+
+          {scheduledAt && scheduledAt > schedNow && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                className="badge badge-accent"
+                style={{ fontSize: 12.5, padding: '4px 10px', fontVariantNumeric: 'tabular-nums' }}
+              >
+                Starts in {formatSchedCountdown(scheduledAt - schedNow)}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleCancelSchedule}
+                disabled={togglingMaintenance}
+              >
+                <X size={13} /> Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
         <button

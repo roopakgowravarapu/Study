@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Wrench, Shield, Power } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Wrench, Power, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
@@ -10,17 +10,27 @@ import { getLocalCached, setLocalCached } from '../utils/cache';
 
 const MAINT_CACHE_KEY = 'site_maintenance_mode';
 
+function formatCountdown(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
 export default function MaintenanceGate({ children }) {
   const { user, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const location = useLocation();
-  const navigate = useNavigate();
 
   const [maintenance, setMaintenance] = useState(
-    () => getLocalCached(MAINT_CACHE_KEY) || { enabled: false, message: '' }
+    () => getLocalCached(MAINT_CACHE_KEY) || { enabled: false, message: '', scheduledAt: null }
   );
   const [checking, setChecking] = useState(() => !getLocalCached(MAINT_CACHE_KEY));
   const [toggling, setToggling] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const autoTriggeredRef = useRef(null);
   const isHost = isHostUser(user);
 
   const loadMaintenance = useCallback(async () => {
@@ -43,6 +53,37 @@ export default function MaintenanceGate({ children }) {
     loadMaintenance,
     Boolean(supabase)
   );
+
+  // Live 1-second tick while maintenance is scheduled
+  useEffect(() => {
+    if (!maintenance.scheduledAt || maintenance.enabled) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [maintenance.scheduledAt, maintenance.enabled]);
+
+  // When the scheduled second arrives, persist enabled=true if Host is online
+  useEffect(() => {
+    if (!maintenance.scheduledAt || maintenance.enabled) return;
+    if (now < maintenance.scheduledAt) return;
+    if (autoTriggeredRef.current === maintenance.scheduledAt) return;
+    autoTriggeredRef.current = maintenance.scheduledAt;
+
+    if (isHost) {
+      hostSetMaintenanceMode(true, maintenance.message, null)
+        .then(() => {
+          const next = { enabled: true, message: maintenance.message, scheduledAt: null };
+          setMaintenance(next);
+          setLocalCached(MAINT_CACHE_KEY, next);
+        })
+        .catch(() => {});
+    }
+  }, [now, maintenance.scheduledAt, maintenance.enabled, maintenance.message, isHost]);
+
+  const scheduledRemainingMs =
+    maintenance.scheduledAt && !maintenance.enabled ? maintenance.scheduledAt - now : null;
+  const effectiveMaintenanceOn =
+    maintenance.enabled || (maintenance.scheduledAt && now >= maintenance.scheduledAt);
 
   const handleTurnOff = async () => {
     setToggling(true);
@@ -77,7 +118,7 @@ export default function MaintenanceGate({ children }) {
     );
   }
 
-  if (maintenance.enabled && !isHost && location.pathname !== '/login') {
+  if (effectiveMaintenanceOn && !isHost && location.pathname !== '/login') {
     return (
       <div
         className="auth-page"
@@ -109,19 +150,10 @@ export default function MaintenanceGate({ children }) {
           <h1 style={{ margin: '0 0 8px', fontSize: 22, fontWeight: 700 }}>
             Server is Under Maintenance
           </h1>
-          <p style={{ margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: 14.5, lineHeight: 1.55 }}>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 14.5, lineHeight: 1.55 }}>
             {maintenance.message ||
               'The server is currently under maintenance. Please check back shortly.'}
           </p>
-          {!user && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => navigate('/login')}
-            >
-              <Shield size={14} /> Host Sign In
-            </button>
-          )}
         </div>
       </div>
     );
@@ -129,7 +161,32 @@ export default function MaintenanceGate({ children }) {
 
   return (
     <>
-      {maintenance.enabled && isHost && (
+      {scheduledRemainingMs !== null && scheduledRemainingMs > 0 && (
+        <div
+          style={{
+            backgroundColor: '#eff6ff',
+            color: '#1e3a8a',
+            borderBottom: '1px solid #bfdbfe',
+            padding: '7px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <Clock size={14} />
+          <span>
+            Scheduled maintenance starts in{' '}
+            <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {formatCountdown(scheduledRemainingMs)}
+            </strong>
+          </span>
+        </div>
+      )}
+      {effectiveMaintenanceOn && isHost && (
         <div
           style={{
             backgroundColor: '#fef3c7',
