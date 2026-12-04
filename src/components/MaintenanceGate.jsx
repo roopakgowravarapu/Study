@@ -178,7 +178,11 @@ export default function MaintenanceGate({ children }) {
     }
   };
 
-  if ((checking || authLoading) && !isHost && location.pathname !== '/login') {
+  const isHostLoginBypass =
+    location.pathname === '/login' &&
+    new URLSearchParams(location.search).get('host') === '1';
+
+  if ((checking || authLoading) && !isHost && !isHostLoginBypass) {
     return (
       <div
         className="auth-page"
@@ -196,7 +200,7 @@ export default function MaintenanceGate({ children }) {
     );
   }
 
-  if (effectiveMaintenanceOn && !isHost && location.pathname !== '/login') {
+  if (effectiveMaintenanceOn && !isHost && !isHostLoginBypass) {
     return (
       <div
         className="auth-page"
