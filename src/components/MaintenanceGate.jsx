@@ -54,6 +54,21 @@ export default function MaintenanceGate({ children }) {
 
   useEffect(() => {
     loadMaintenance();
+    // Fallback poll every 5s so all users receive scheduled stop/start even if Realtime is delayed
+    const pollId = setInterval(loadMaintenance, 5000);
+    const onLocalUpdate = (e) => {
+      if (e?.detail) {
+        setMaintenance(e.detail);
+        setLocalCached(MAINT_CACHE_KEY, e.detail);
+      } else {
+        loadMaintenance();
+      }
+    };
+    window.addEventListener('studyspace:maintenance-updated', onLocalUpdate);
+    return () => {
+      clearInterval(pollId);
+      window.removeEventListener('studyspace:maintenance-updated', onLocalUpdate);
+    };
   }, [loadMaintenance]);
 
   useRealtimeTables(

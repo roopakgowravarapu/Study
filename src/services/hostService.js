@@ -198,6 +198,21 @@ export async function hostSetMaintenanceMode(enabled, message, options = null) {
     p_message: encoded || null,
   });
   if (error) throw error;
+
+  const parsed = parseMaintenancePayload(data?.message ?? encoded);
+  const state = {
+    enabled: Boolean(data?.enabled ?? enabled),
+    message: parsed.message,
+    scheduledAt: parsed.scheduledAt,
+    resumeAt: parsed.resumeAt,
+    showResumeTime: parsed.showResumeTime,
+    showResumeCountdown: parsed.showResumeCountdown,
+  };
+  try {
+    window.dispatchEvent(new CustomEvent('studyspace:maintenance-updated', { detail: state }));
+  } catch {
+    // ignore in non-browser contexts
+  }
   return data;
 }
 

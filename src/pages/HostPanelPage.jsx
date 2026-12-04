@@ -65,6 +65,7 @@ export default function HostPanelPage() {
   const [resumeDateTime, setResumeDateTime] = useState('');
   const [schedNow, setSchedNow] = useState(() => Date.now());
   const [togglingMaintenance, setTogglingMaintenance] = useState(false);
+  const [previewMaintOpen, setPreviewMaintOpen] = useState(false);
   const [registrationsOn, setRegistrationsOn] = useState(true);
   const [togglingRegistrations, setTogglingRegistrations] = useState(false);
 
@@ -651,6 +652,13 @@ export default function HostPanelPage() {
             >
               <Clock size={13} /> {scheduledAt || resumeAt ? 'Update Schedule' : 'Schedule'}
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setPreviewMaintOpen(true)}
+            >
+              Preview Screen
+            </button>
             {(scheduledAt || resumeAt) && (
               <button
                 type="button"
@@ -1071,6 +1079,71 @@ export default function HostPanelPage() {
             </button>
           </div>
         </form>
+      </Modal>
+      <Modal
+        isOpen={previewMaintOpen}
+        onClose={() => setPreviewMaintOpen(false)}
+        title="User Maintenance Screen Preview"
+      >
+        <div style={{ textAlign: 'center', padding: '12px 6px' }}>
+          <div
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 14,
+              backgroundColor: 'rgba(245, 158, 11, 0.14)',
+              color: '#d97706',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 14,
+            }}
+          >
+            <Wrench size={26} />
+          </div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 700 }}>
+            Server is Under Maintenance
+          </h2>
+          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.55 }}>
+            {maintenanceMsg ||
+              'The server is currently under maintenance. Please check back shortly.'}
+          </p>
+          {resumeAt && (showResumeTime || showResumeCountdown) && (
+            <div
+              style={{
+                marginTop: 16,
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-subtle)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                fontSize: 13.5,
+              }}
+            >
+              {showResumeTime && (
+                <div>
+                  Website starts at:{' '}
+                  <strong>
+                    {new Date(resumeAt).toLocaleString([], {
+                      dateStyle: 'medium',
+                      timeStyle: 'medium',
+                    })}
+                  </strong>
+                </div>
+              )}
+              {showResumeCountdown && resumeAt > schedNow && (
+                <div style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+                  Starts in{' '}
+                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatSchedCountdown(resumeAt - schedNow)}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );
