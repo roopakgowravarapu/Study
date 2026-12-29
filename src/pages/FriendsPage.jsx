@@ -5,10 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
-import { getLocalCached, setLocalCached } from '../utils/cache';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import UserProfileModal from '../components/UserProfileModal';
+import BookLoader from '../components/BookLoader';
 import {
   searchUsersByUsername,
   getFriendsAndRequests,
@@ -47,7 +48,7 @@ export default function FriendsPage() {
       }
     }
     try {
-      const data = await getFriendsAndRequests(user.id);
+      const data = await dedupeRequest(cacheKey, () => getFriendsAndRequests(user.id));
       setFriends(data.friends);
       setIncoming(data.incoming);
       setOutgoing(data.outgoing);
@@ -333,7 +334,7 @@ export default function FriendsPage() {
         </h2>
 
         {loading ? (
-          <div style={{ color: 'var(--text-muted)' }}>Loading friends...</div>
+          <BookLoader size="section" label="Loading friends..." />
         ) : friends.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-secondary)' }}>
             <Users size={28} style={{ marginBottom: 8, opacity: 0.6 }} />

@@ -25,6 +25,7 @@ import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import ChatPopupNotifier from '../components/ChatPopupNotifier';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
+import { prefetchRoute } from '../utils/routePrefetch';
 
 export default function AppLayout() {
   const { user, profile, onlineCount } = useAuth();
@@ -160,7 +161,13 @@ export default function AppLayout() {
 
         <div className="header-right">
           {isHostUser(user) && (
-            <Link to="/host" className="btn btn-secondary btn-sm" title="Host Mode">
+            <Link
+              to="/host"
+              className="btn btn-secondary btn-sm"
+              title="Host Mode"
+              onMouseEnter={() => prefetchRoute('/host')}
+              onFocus={() => prefetchRoute('/host')}
+            >
               <Shield size={15} color="var(--accent)" />
               <span className="hide-xs">Host Mode</span>
               <span
@@ -251,6 +258,8 @@ export default function AppLayout() {
             className="btn-icon"
             style={{ position: 'relative' }}
             aria-label="Notifications"
+            onMouseEnter={() => prefetchRoute('/notifications')}
+            onFocus={() => prefetchRoute('/notifications')}
           >
             <Bell size={19} />
             {unreadCount > 0 && (
@@ -258,7 +267,12 @@ export default function AppLayout() {
             )}
           </Link>
 
-          <Link to="/profile" title={profile?.nickname || 'Profile'}>
+          <Link
+            to="/profile"
+            title={profile?.nickname || 'Profile'}
+            onMouseEnter={() => prefetchRoute('/profile')}
+            onFocus={() => prefetchRoute('/profile')}
+          >
             <Avatar src={profile?.avatar_url} name={profile?.nickname || profile?.username} size={34} />
           </Link>
         </div>
@@ -279,12 +293,16 @@ export default function AppLayout() {
           <NavLink
             to="/recent"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/recent')}
+            onFocus={() => prefetchRoute('/recent')}
           >
             <Clock size={17} /> Recent Resources
           </NavLink>
           <NavLink
             to="/search"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/search')}
+            onFocus={() => prefetchRoute('/search')}
           >
             <Search size={17} /> Search
           </NavLink>
@@ -293,18 +311,24 @@ export default function AppLayout() {
           <NavLink
             to="/friends"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/friends')}
+            onFocus={() => prefetchRoute('/friends')}
           >
             <UserPlus size={17} /> Friends
           </NavLink>
           <NavLink
             to="/chat"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/chat')}
+            onFocus={() => prefetchRoute('/chat')}
           >
             <MessageSquare size={17} /> Friend Chat
           </NavLink>
           <NavLink
             to="/notifications"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/notifications')}
+            onFocus={() => prefetchRoute('/notifications')}
           >
             <Bell size={17} /> Notifications
             {unreadCount > 0 && (
@@ -318,6 +342,8 @@ export default function AppLayout() {
           <NavLink
             to="/profile"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onMouseEnter={() => prefetchRoute('/profile')}
+            onFocus={() => prefetchRoute('/profile')}
           >
             <Settings size={17} /> Profile & Settings
           </NavLink>
@@ -326,6 +352,8 @@ export default function AppLayout() {
             <NavLink
               to="/host"
               className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+              onMouseEnter={() => prefetchRoute('/host')}
+              onFocus={() => prefetchRoute('/host')}
             >
               <Shield size={17} /> Host Mode
             </NavLink>

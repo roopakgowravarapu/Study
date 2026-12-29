@@ -7,6 +7,9 @@ import ProtectedRoute from './components/ProtectedRoute';
 import MaintenanceGate from './components/MaintenanceGate';
 import CallOverlay from './components/CallOverlay';
 import AppLayout from './layouts/AppLayout';
+import BookLoader from './components/BookLoader';
+import { prefetchCoreRoutes } from './utils/routePrefetch';
+import { isHostUser } from './services/hostService';
 
 import LoginPage from './pages/LoginPage';
 import SignUpPage from './pages/SignUpPage';
@@ -28,11 +31,16 @@ const HostPanelPage = lazy(() => import('./pages/HostPanelPage'));
 const FriendChatPage = lazy(() => import('./pages/FriendChatPage'));
 
 function PageFallback() {
-  return (
-    <div style={{ padding: 24, color: 'var(--text-secondary)', fontSize: 14 }}>
-      Loading...
-    </div>
-  );
+  return <BookLoader size="page" label="Loading..." fullHeight />;
+}
+
+function RoutePrefetcher() {
+  const { user } = useAuth();
+  useEffect(() => {
+    if (!user) return;
+    prefetchCoreRoutes(isHostUser(user));
+  }, [user]);
+  return null;
 }
 
 function PasswordRecoveryRedirect() {
@@ -56,6 +64,7 @@ export default function App() {
         <CallProvider>
           <HashRouter>
             <PasswordRecoveryRedirect />
+            <RoutePrefetcher />
             <MaintenanceGate>
               <CallOverlay />
               <Suspense fallback={<PageFallback />}>

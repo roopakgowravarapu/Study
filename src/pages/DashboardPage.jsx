@@ -29,7 +29,7 @@ import {
   deleteSpaceExamCountdown,
 } from '../services/spacesService';
 import { getBannerUrl } from '../utils/banners';
-import { getCached, getLocalCached, setLocalCached } from '../utils/cache';
+import { getCached, getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 import { EditSubjectModal, ShareSubjectModal } from '../components/WorkspaceModals';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { isHostUser } from '../services/hostService';
@@ -68,12 +68,16 @@ export default function DashboardPage() {
       }
     }
     try {
-      const [mySubjects, mySpaces, unreadMap, cdns] = await Promise.all([
-        getMySubjects(user.id),
-        getMySpaces(user.id),
-        getMySpaceUnreadCounts().catch(() => ({})),
-        getDashboardExamCountdowns().catch(() => []),
-      ]);
+      const [mySubjects, mySpaces, unreadMap, cdns] = await dedupeRequest(
+        `dashboard_ws:${user.id}`,
+        () =>
+          Promise.all([
+            getMySubjects(user.id),
+            getMySpaces(user.id),
+            getMySpaceUnreadCounts().catch(() => ({})),
+            getDashboardExamCountdowns().catch(() => []),
+          ])
+      );
       setSubjects(mySubjects);
       setSpaces(mySpaces);
       setLocalCached(`my_subjects:${user.id}`, mySubjects);

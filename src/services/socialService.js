@@ -194,18 +194,36 @@ export async function globalSearch(query, userId) {
 // DIRECT MESSAGES (1-on-1 Chat)
 // ============================================================================
 
-export async function getDirectMessages(currentUserId, otherUserId) {
-  const { data, error } = await supabase
+export async function getDirectMessagesPage(
+  currentUserId,
+  otherUserId,
+  { limit = 40, beforeCreatedAt = null } = {}
+) {
+  let query = supabase
     .from('direct_messages')
     .select('*')
     .or(
       `and(sender_id.eq.${currentUserId},receiver_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},receiver_id.eq.${currentUserId})`
     )
-    .order('created_at', { ascending: true })
-    .limit(200);
+    .order('created_at', { ascending: false })
+    .limit(limit);
 
+  if (beforeCreatedAt) {
+    query = query.lt('created_at', beforeCreatedAt);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return data || [];
+  const rows = data || [];
+  return {
+    messages: rows.slice().reverse(),
+    hasMore: rows.length === limit,
+  };
+}
+
+export async function getDirectMessages(currentUserId, otherUserId) {
+  const { messages } = await getDirectMessagesPage(currentUserId, otherUserId, { limit: 40 });
+  return messages;
 }
 
 export async function sendDirectMessage(receiverId, content) {

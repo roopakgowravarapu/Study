@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Wrench, Power, Clock, MessageSquare, Send } from 'lucide-react';
+import BookLoader from './BookLoader';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
@@ -74,8 +75,6 @@ export default function MaintenanceGate({ children }) {
 
   useEffect(() => {
     loadMaintenance();
-    // Fallback poll every 5s so all users receive scheduled stop/start even if Realtime is delayed
-    const pollId = setInterval(loadMaintenance, 5000);
     const onLocalUpdate = (e) => {
       if (e?.detail) {
         setMaintenance(e.detail);
@@ -86,10 +85,16 @@ export default function MaintenanceGate({ children }) {
     };
     window.addEventListener('studyspace:maintenance-updated', onLocalUpdate);
     return () => {
-      clearInterval(pollId);
       window.removeEventListener('studyspace:maintenance-updated', onLocalUpdate);
     };
   }, [loadMaintenance]);
+
+  // Poll only when a maintenance schedule (stop or resume) is actively pending
+  useEffect(() => {
+    if (!maintenance.scheduledAt && !maintenance.resumeAt) return;
+    const pollId = setInterval(loadMaintenance, 15000);
+    return () => clearInterval(pollId);
+  }, [maintenance.scheduledAt, maintenance.resumeAt, loadMaintenance]);
 
   useRealtimeTables(
     'site-maintenance-mode',
@@ -278,11 +283,9 @@ export default function MaintenanceGate({ children }) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: 'var(--text-secondary)',
-          fontSize: 14,
         }}
       >
-        Loading StudySpace...
+        <BookLoader size="page" label="Loading StudySpace..." />
       </div>
     );
   }

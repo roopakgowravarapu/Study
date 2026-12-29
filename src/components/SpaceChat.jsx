@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
+import BookLoader from './BookLoader';
 import { renderChatText } from '../utils/chatLinks';
 import GifPicker, { isGifMessage, getGifUrl } from './GifPicker';
 import {
@@ -259,9 +260,7 @@ export default function SpaceChat({ spaceId, spaceName, isSpaceOwner, chatEnable
     <div className="space-chat-shell">
       <div ref={messagesBoxRef} className="space-chat-messages">
         {loading ? (
-          <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
-            Loading messages...
-          </div>
+          <BookLoader size="section" label="Loading messages..." />
         ) : messages.length === 0 ? (
           <div style={{ textAlign: 'center', marginTop: 60, color: 'var(--text-secondary)' }}>
             <MessageSquare size={28} style={{ opacity: 0.5, marginBottom: 8 }} />

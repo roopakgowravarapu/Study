@@ -11,6 +11,7 @@ import { isHostUser } from '../services/hostService';
 import { getMySpaces } from '../services/spacesService';
 import { getFriendsAndRequests } from '../services/socialService';
 import { formatDate, validateUsername } from '../utils/formatters';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 
 export default function ProfilePage() {
   const { user, profile, refreshProfile, updatePassword, signOut, applyTheme } = useAuth();
@@ -47,10 +48,30 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!user) return;
-    getMySpaces(user.id).then(setSpaces).catch(() => {});
-    getFriendsAndRequests(user.id)
-      .then((res) => setFriends(res.friends))
-      .catch(() => {});
+    let active = true;
+    const spacesKey = `my_spaces:${user.id}`;
+    const friendsKey = `friends_view:${user.id}`;
+    const cachedSpaces = getLocalCached(spacesKey);
+    const cachedFriends = getLocalCached(friendsKey);
+    if (cachedSpaces) setSpaces(cachedSpaces);
+    if (cachedFriends?.friends) setFriends(cachedFriends.friends);
+
+    Promise.all([
+      dedupeRequest(spacesKey, () => getMySpaces(user.id)).then((sp) => {
+        if (!active) return;
+        setSpaces(sp);
+        setLocalCached(spacesKey, sp);
+      }),
+      dedupeRequest(friendsKey, () => getFriendsAndRequests(user.id)).then((res) => {
+        if (!active) return;
+        setFriends(res.friends || []);
+        setLocalCached(friendsKey, res);
+      }),
+    ]).catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   const handleSaveProfile = async (e) => {

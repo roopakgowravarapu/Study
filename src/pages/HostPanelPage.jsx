@@ -23,6 +23,8 @@ import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
 import VerifiedBadge from '../components/VerifiedBadge';
+import BookLoader from '../components/BookLoader';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 import {
   isHostUser,
   getHostDashboardData,
@@ -96,14 +98,35 @@ export default function HostPanelPage() {
   const isHost = isHostUser(user);
 
   const loadData = useCallback(async () => {
-    if (!isHost) return;
-    setLoading(true);
+    if (!isHost || !user?.id) return;
+    const cacheKey = `host_dashboard:${user.id}`;
+    const cached = getLocalCached(cacheKey);
+    if (cached) {
+      setData(cached.data || { users: [], spaces: [], blocked: [] });
+      setMaintenanceOn(Boolean(cached.maint?.enabled));
+      setScheduledAt(cached.maint?.scheduledAt || null);
+      setResumeAt(cached.maint?.resumeAt || null);
+      setChatOpen(Boolean(cached.maint?.chatOpen));
+      if (cached.maint?.resumeAt) {
+        setShowResumeTime(Boolean(cached.maint?.showResumeTime));
+        setShowResumeCountdown(Boolean(cached.maint?.showResumeCountdown));
+      }
+      setRegistrationsOn(cached.regEnabled !== false);
+      setMaintenanceMsg(
+        cached.maint?.message || 'The server is currently under maintenance. Please check back shortly.'
+      );
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const [res, maint, regEnabled] = await Promise.all([
-        getHostDashboardData(),
-        getMaintenanceMode().catch(() => ({ enabled: false })),
-        getRegistrationsEnabled().catch(() => true),
-      ]);
+      const [res, maint, regEnabled] = await dedupeRequest(cacheKey, () =>
+        Promise.all([
+          getHostDashboardData(),
+          getMaintenanceMode().catch(() => ({ enabled: false })),
+          getRegistrationsEnabled().catch(() => true),
+        ])
+      );
       setData(res || { users: [], spaces: [], blocked: [] });
       setMaintenanceOn(Boolean(maint?.enabled));
       setScheduledAt(maint?.scheduledAt || null);
@@ -117,12 +140,15 @@ export default function HostPanelPage() {
       setMaintenanceMsg(
         maint?.message || 'The server is currently under maintenance. Please check back shortly.'
       );
+      setLocalCached(cacheKey, { data: res, maint, regEnabled });
     } catch (err) {
-      toast(err.message || 'Failed to load Host data.', 'error');
+      if (!cached) {
+        toast(err.message || 'Failed to load Host data.', 'error');
+      }
     } finally {
       setLoading(false);
     }
-  }, [isHost, toast]);
+  }, [isHost, user?.id, toast]);
 
   useEffect(() => {
     loadData();
@@ -844,7 +870,7 @@ export default function HostPanelPage() {
       </div>
 
       {loading ? (
-        <div style={{ color: 'var(--text-secondary)' }}>Loading Host Mode...</div>
+        <BookLoader size="section" label="Loading Host Mode..." fullHeight />
       ) : tab === 'users' ? (
         <div className="resource-table-wrap">
           <table className="resource-table">

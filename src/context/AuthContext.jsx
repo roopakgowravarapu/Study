@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
-import { getLocalCached, setLocalCached } from '../utils/cache';
+import { getLocalCached, setLocalCached, clearAllUserCaches } from '../utils/cache';
 import { isHostUser, getRegistrationsEnabled } from '../services/hostService';
 import {
   isClassroomTokenExpiringSoon,
@@ -207,7 +207,7 @@ export function AuthProvider({ children }) {
     return () => clearInterval(timer);
   }, [user?.id]);
 
-  const signUp = async ({ email, username, password }) => {
+  const signUp = useCallback(async ({ email, username, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const regAllowed = await getRegistrationsEnabled().catch(() => true);
     if (!regAllowed) {
@@ -237,9 +237,9 @@ export function AuthProvider({ children }) {
     });
     if (error) throw error;
     return data;
-  };
+  }, []);
 
-  const signIn = async ({ email, password }) => {
+  const signIn = useCallback(async ({ email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -247,31 +247,32 @@ export function AuthProvider({ children }) {
     });
     if (error) throw error;
     return data;
-  };
+  }, []);
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     if (!supabase) return;
+    clearAllUserCaches();
     await supabase.auth.signOut();
     setSession(null);
     setUser(null);
     setProfile(null);
-  };
+  }, []);
 
-  const resetPassword = async (email) => {
+  const resetPassword = useCallback(async (email) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const redirectTo = `${window.location.origin}${window.location.pathname}`;
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo,
     });
     if (error) throw error;
-  };
+  }, []);
 
-  const updatePassword = async (newPassword) => {
+  const updatePassword = useCallback(async (newPassword) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
     setIsPasswordRecovery(false);
-  };
+  }, []);
 
   const refreshProfile = useCallback(async () => {
     if (user?.id) {
@@ -280,28 +281,41 @@ export function AuthProvider({ children }) {
     return null;
   }, [user, fetchProfile]);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        session,
-        user,
-        profile,
-        loading,
-        signUp,
-        signIn,
-        signOut,
-        resetPassword,
-        updatePassword,
-        isPasswordRecovery,
-        onlineUserIds,
-        onlineCount: onlineUserIds.length,
-        refreshProfile,
-        applyTheme,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      session,
+      user,
+      profile,
+      loading,
+      signUp,
+      signIn,
+      signOut,
+      resetPassword,
+      updatePassword,
+      isPasswordRecovery,
+      onlineUserIds,
+      onlineCount: onlineUserIds.length,
+      refreshProfile,
+      applyTheme,
+    }),
+    [
+      session,
+      user,
+      profile,
+      loading,
+      signUp,
+      signIn,
+      signOut,
+      resetPassword,
+      updatePassword,
+      isPasswordRecovery,
+      onlineUserIds,
+      refreshProfile,
+      applyTheme,
+    ]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

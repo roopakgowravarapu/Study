@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useRealtimeTables } from '../utils/realtime';
 import { getBannerUrl } from '../utils/banners';
+import BookLoader from '../components/BookLoader';
 
 export default function JoinSpaceInvitePage() {
   const { spaceCode } = useParams();
@@ -116,9 +117,7 @@ export default function JoinSpaceInvitePage() {
   if (loading) {
     return (
       <div className="empty-state">
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-          Loading Space invitation ({spaceCode})...
-        </p>
+        <BookLoader size="section" label={`Loading Space invitation (${spaceCode})...`} />
       </div>
     );
   }

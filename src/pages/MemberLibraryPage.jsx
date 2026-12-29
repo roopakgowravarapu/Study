@@ -6,6 +6,7 @@ import { getSpaceDetails, getMemberSharedSubjectsInSpace } from '../services/spa
 import { getBannerUrl } from '../utils/banners';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import BookLoader from '../components/BookLoader';
 import { useAuth } from '../context/AuthContext';
 import { useRealtimeTables } from '../utils/realtime';
 
@@ -67,7 +68,7 @@ export default function MemberLibraryPage() {
   );
 
   if (loading) {
-    return <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading library...</div>;
+    return <BookLoader size="page" label="Loading library..." fullHeight />;
   }
 
   if (error || !space || !memberProfile) {

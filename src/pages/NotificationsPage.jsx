@@ -5,7 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../supabase/client';
 import { useRealtimeTables } from '../utils/realtime';
-import { getLocalCached, setLocalCached } from '../utils/cache';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
+import BookLoader from '../components/BookLoader';
 import {
   getNotifications,
   markNotificationRead,
@@ -34,7 +35,7 @@ export default function NotificationsPage() {
       }
     }
     try {
-      const data = await getNotifications(user.id);
+      const data = await dedupeRequest(cacheKey, () => getNotifications(user.id));
       setNotifications(data);
       setLocalCached(cacheKey, data);
       // Automatically mark notifications as read once the user views the page
@@ -116,7 +117,7 @@ export default function NotificationsPage() {
       </div>
 
       {loading ? (
-        <div style={{ color: 'var(--text-muted)' }}>Loading notifications...</div>
+        <BookLoader size="section" label="Loading notifications..." />
       ) : notifications.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">

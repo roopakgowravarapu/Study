@@ -7,6 +7,7 @@ import { globalSearch } from '../services/socialService';
 import { getPreviewSignedUrl, downloadFileResource } from '../services/resourcesService';
 import Avatar from '../components/Avatar';
 import PptPreviewModal from '../components/PptPreviewModal';
+import BookLoader from '../components/BookLoader';
 import { formatDate, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
 
 export default function SearchPage() {
@@ -99,7 +100,7 @@ export default function SearchPage() {
       </form>
 
       {loading ? (
-        <div style={{ color: 'var(--text-secondary)' }}>Searching...</div>
+        <BookLoader size="section" label="Searching..." />
       ) : !searchParams.get('q') ? (
         <div className="empty-state">
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>

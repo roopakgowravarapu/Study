@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
+import BookLoader from '../components/BookLoader';
 import BannerPicker from '../components/BannerPicker';
 import SpaceCommonExplorer from '../components/SpaceCommonExplorer';
 import SpaceChat from '../components/SpaceChat';
@@ -361,7 +362,7 @@ export default function SpacePage() {
   };
 
   if (loading) {
-    return <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading Space...</div>;
+    return <BookLoader size="page" label="Loading Space..." fullHeight />;
   }
 
   if (error || !space) {

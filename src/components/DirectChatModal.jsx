@@ -3,6 +3,7 @@ import { Send, Trash2, MessageSquare, UserPlus, Lock, CheckCheck, Phone, Video }
 import Modal from './Modal';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
+import BookLoader from './BookLoader';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useCall } from '../context/CallContext';
@@ -232,9 +233,7 @@ export default function DirectChatModal({
       <div className="space-chat-shell" style={{ height: 420 }}>
         <div ref={messagesBoxRef} className="space-chat-messages">
           {loading ? (
-            <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
-              Loading conversation...
-            </div>
+            <BookLoader size="section" label="Loading conversation..." />
           ) : messages.length === 0 ? (
             <div style={{ textAlign: 'center', marginTop: 40, color: 'var(--text-secondary)' }}>
               <MessageSquare size={26} style={{ opacity: 0.5, marginBottom: 8 }} />

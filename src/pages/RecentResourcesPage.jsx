@@ -9,6 +9,8 @@ import {
 } from '../services/resourcesService';
 import { formatDate, formatFileSize, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
 import PptPreviewModal from '../components/PptPreviewModal';
+import BookLoader from '../components/BookLoader';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 
 export default function RecentResourcesPage() {
   const { user } = useAuth();
@@ -21,11 +23,32 @@ export default function RecentResourcesPage() {
 
   useEffect(() => {
     if (!user) return;
-    setLoading(true);
-    getRecentResources(user.id)
-      .then(setItems)
-      .catch((err) => toast(err.message || 'Failed to load recent resources.', 'error'))
-      .finally(() => setLoading(false));
+    let active = true;
+    const cacheKey = `recent_resources:${user.id}`;
+    const cached = getLocalCached(cacheKey);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    dedupeRequest(cacheKey, () => getRecentResources(user.id))
+      .then((res) => {
+        if (!active) return;
+        setItems(res);
+        setLocalCached(cacheKey, res);
+      })
+      .catch((err) => {
+        if (active && !cached) {
+          toast(err.message || 'Failed to load recent resources.', 'error');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [user, toast]);
 
   const sortedItems = useMemo(() => {
@@ -109,7 +132,7 @@ export default function RecentResourcesPage() {
       </div>
 
       {loading ? (
-        <div style={{ color: 'var(--text-muted)' }}>Loading recent resources...</div>
+        <BookLoader size="section" label="Loading recent resources..." fullHeight />
       ) : sortedItems.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">

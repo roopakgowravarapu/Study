@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Download, Presentation, Loader2, ExternalLink } from 'lucide-react';
+import { FileText, Download, Presentation, ExternalLink } from 'lucide-react';
 import Modal from './Modal';
+import BookLoader from './BookLoader';
 import { convertPptUrlToPdf } from '../utils/pptToPdf';
 
 const PPT_ALWAYS_PDF_KEY = 'studyspace_ppt_always_pdf';
@@ -132,7 +133,7 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
             onClick={() => openPdfInNewTab(alwaysPdf)}
             disabled={converting || openingOffice}
           >
-            {converting ? <Loader2 size={18} className="spin" /> : <FileText size={18} />}
+            {converting ? <BookLoader size="inline" /> : <FileText size={18} />}
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontWeight: 600 }}>
                 {converting ? 'Converting PPT to PDF...' : 'View as PDF in Separate Tab'}

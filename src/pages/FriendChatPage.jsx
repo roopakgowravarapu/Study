@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Send,
@@ -21,13 +21,15 @@ import { useCall } from '../context/CallContext';
 import { supabase } from '../supabase/client';
 import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
+import BookLoader from '../components/BookLoader';
+import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 import GifPicker, { isGifMessage, getGifUrl } from '../components/GifPicker';
 import UserProfileModal from '../components/UserProfileModal';
 import { renderChatText } from '../utils/chatLinks';
 import {
   getFriendsAndRequests,
   getDmConversations,
-  getDirectMessages,
+  getDirectMessagesPage,
   sendDirectMessage,
   markDirectMessagesRead,
   deleteDirectMessage,
@@ -55,42 +57,63 @@ export default function FriendChatPage() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingChat, setLoadingChat] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [sending, setSending] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [unreadIncoming, setUnreadIncoming] = useState(0);
   const [otherTyping, setOtherTyping] = useState(false);
   const bottomRef = useRef(null);
   const messagesBoxRef = useRef(null);
+  const messagesContentRef = useRef(null);
   const typingChannelRef = useRef(null);
   const lastTypingSentRef = useRef(0);
   const typingClearTimerRef = useRef(null);
-  const lastInitialScrollRef = useRef('');
+  const isNearBottomRef = useRef(true);
+  const pendingScrollModeRef = useRef(null);
+  const initializedChatIdRef = useRef(null);
+  const activeChatIdRef = useRef(null);
+  const loadReqIdRef = useRef(0);
+  const loadingOlderRef = useRef(false);
 
-  const scrollToBottom = useCallback((instant = false) => {
-    requestAnimationFrame(() => {
-      const box = messagesBoxRef.current;
-      if (box) {
-        if (instant) {
-          box.scrollTop = box.scrollHeight;
-        } else {
-          box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
-        }
-      } else {
-        bottomRef.current?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth' });
-      }
+  const scrollToBottom = useCallback((behavior = 'auto') => {
+    const box = messagesBoxRef.current;
+    if (!box) return;
+    box.scrollTo({
+      top: box.scrollHeight,
+      behavior: behavior === 'smooth' ? 'smooth' : 'auto',
     });
+    if (behavior !== 'smooth') {
+      isNearBottomRef.current = true;
+      setShowScrollBtn(false);
+      setUnreadIncoming(0);
+    }
   }, []);
 
   const loadContacts = useCallback(async () => {
     if (!user) return;
-    setLoadingList(true);
+    const cacheKey = `dm_contacts:${user.id}`;
+    const cached = getLocalCached(cacheKey);
+    if (cached) {
+      setFriends(cached.friends || []);
+      setDmPartners(cached.dms || []);
+      setOutgoingIds(new Set(cached.outgoingIds || []));
+      setLoadingList(false);
+    } else {
+      setLoadingList(true);
+    }
     try {
-      const [data, dms] = await Promise.all([
-        getFriendsAndRequests(user.id),
-        getDmConversations().catch(() => []),
-      ]);
+      const [data, dms] = await dedupeRequest(cacheKey, () =>
+        Promise.all([
+          getFriendsAndRequests(user.id),
+          getDmConversations().catch(() => []),
+        ])
+      );
       setFriends(data.friends);
       setDmPartners(dms);
-      setOutgoingIds(new Set(data.outgoing.map((r) => r.receiver_id)));
+      const outIds = data.outgoing.map((r) => r.receiver_id);
+      setOutgoingIds(new Set(outIds));
+      setLocalCached(cacheKey, { friends: data.friends, dms, outgoingIds: outIds });
 
       const allKnown = [...dms];
       for (const f of data.friends) {
@@ -125,49 +148,192 @@ export default function FriendChatPage() {
     loadContacts();
   }, [loadContacts]);
 
-  const loadMessages = useCallback(async () => {
-    if (!user || !selectedUser) return;
-    try {
-      const [data, blk] = await Promise.all([
-        getDirectMessages(user.id, selectedUser.id),
-        getChatBlockStatus(user.id, selectedUser.id).catch(() => ({
-          closedByMe: false,
-          closedByOther: false,
-        })),
-      ]);
-      setMessages(data);
-      setBlockStatus(blk);
-      await markDirectMessagesRead(user.id, selectedUser.id);
-      setDmPartners((prev) =>
-        prev.map((p) => (p.id === selectedUser.id ? { ...p, unread_count: 0 } : p))
-      );
-    } catch (err) {
-      toast(err.message || 'Failed to load messages.', 'error');
-    } finally {
-      setLoadingChat(false);
-    }
-  }, [user, selectedUser, toast]);
+  const loadMessages = useCallback(
+    async (targetUser, { background = false } = {}) => {
+      if (!user || !targetUser) return;
+      const chatId = targetUser.id;
+      const reqId = ++loadReqIdRef.current;
+      const cacheKey = `dm_msgs:${user.id}:${chatId}`;
 
+      try {
+        const [{ messages: freshMsgs, hasMore: more }, blk] = await Promise.all([
+          getDirectMessagesPage(user.id, chatId, { limit: 40 }),
+          getChatBlockStatus(user.id, chatId).catch(() => ({
+            closedByMe: false,
+            closedByOther: false,
+          })),
+        ]);
+
+        if (activeChatIdRef.current !== chatId || loadReqIdRef.current !== reqId) return;
+
+        setLocalCached(cacheKey, { messages: freshMsgs, hasMore: more });
+        setHasMore(more);
+        setBlockStatus(blk);
+
+        // If this is the first render of messages (uncached), position instantly at bottom
+        if (initializedChatIdRef.current !== chatId) {
+          pendingScrollModeRef.current = 'initial';
+        } else if (background && isNearBottomRef.current) {
+          pendingScrollModeRef.current = 'instant-if-near';
+        }
+        setMessages(freshMsgs);
+
+        await markDirectMessagesRead(user.id, chatId);
+        setDmPartners((prev) =>
+          prev.map((p) => (p.id === chatId ? { ...p, unread_count: 0 } : p))
+        );
+      } catch (err) {
+        if (activeChatIdRef.current === chatId && !background && !getLocalCached(cacheKey)) {
+          toast(err.message || 'Failed to load messages.', 'error');
+        }
+      } finally {
+        if (activeChatIdRef.current === chatId && loadReqIdRef.current === reqId) {
+          setLoadingChat(false);
+        }
+      }
+    },
+    [user, toast]
+  );
+
+  // Switch conversation immediately with per-conversation cache & race-condition guard
   useEffect(() => {
-    if (selectedUser) {
-      setLoadingChat(true);
-      loadMessages();
+    const chatId = selectedUser?.id || null;
+    activeChatIdRef.current = chatId;
+    initializedChatIdRef.current = null;
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
+    setUnreadIncoming(0);
+    setShowScrollBtn(false);
+    isNearBottomRef.current = true;
+
+    if (!selectedUser || !user) {
+      setMessages([]);
+      setHasMore(false);
+      setLoadingChat(false);
+      return;
+    }
+
+    const cacheKey = `dm_msgs:${user.id}:${chatId}`;
+    const cached = getLocalCached(cacheKey);
+    if (cached?.messages) {
+      pendingScrollModeRef.current = 'initial';
+      setMessages(cached.messages);
+      setHasMore(Boolean(cached.hasMore));
+      setLoadingChat(false);
+      loadMessages(selectedUser, { background: true });
     } else {
       setMessages([]);
+      setHasMore(false);
+      setLoadingChat(true);
+      pendingScrollModeRef.current = 'initial';
+      loadMessages(selectedUser, { background: false });
     }
-  }, [selectedUser, loadMessages]);
+  }, [selectedUser, user, loadMessages]);
 
-  useEffect(() => {
-    if (!selectedUser || loadingChat) return;
-    const isInitialForChat = lastInitialScrollRef.current !== selectedUser.id;
-    if (isInitialForChat) {
-      lastInitialScrollRef.current = selectedUser.id;
-      scrollToBottom(true);
-      setTimeout(() => scrollToBottom(true), 60);
-    } else {
-      scrollToBottom(false);
+  // Coordinated pre-paint scroll positioning
+  useLayoutEffect(() => {
+    const el = messagesBoxRef.current;
+    if (!el || !selectedUser || loadingChat) return;
+
+    const mode = pendingScrollModeRef.current;
+    if (!mode) return;
+    pendingScrollModeRef.current = null;
+
+    if (mode === 'initial' || mode === 'instant-if-near') {
+      initializedChatIdRef.current = selectedUser.id;
+      el.scrollTop = el.scrollHeight;
+      isNearBottomRef.current = true;
+      setShowScrollBtn(false);
+      setUnreadIncoming(0);
+    } else if (mode === 'send') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      isNearBottomRef.current = true;
+      setShowScrollBtn(false);
+      setUnreadIncoming(0);
+    } else if (mode === 'realtime') {
+      if (isNearBottomRef.current) {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        setUnreadIncoming(0);
+      }
+    } else if (typeof mode === 'object' && mode.type === 'prepend') {
+      const delta = el.scrollHeight - mode.prevScrollHeight;
+      el.scrollTop = mode.prevScrollTop + delta;
     }
-  }, [messages.length, selectedUser, loadingChat, scrollToBottom]);
+  }, [messages, selectedUser, loadingChat]);
+
+  // Keep bottom pinned when dynamic media (images/GIFs/fonts/mobile keyboard) changes content height
+  useEffect(() => {
+    const el = messagesBoxRef.current;
+    const contentEl = messagesContentRef.current;
+    if (!el || !contentEl || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) {
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+        if (Math.abs(dist) > 2) {
+          el.scrollTop = el.scrollHeight;
+        }
+      }
+    });
+    observer.observe(contentEl);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [selectedUser?.id]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!user || !selectedUser || !hasMore || loadingOlderRef.current || messages.length === 0) {
+      return;
+    }
+    const el = messagesBoxRef.current;
+    if (!el) return;
+
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    const chatId = selectedUser.id;
+    const oldest = messages[0];
+    const prevScrollHeight = el.scrollHeight;
+    const prevScrollTop = el.scrollTop;
+
+    try {
+      const { messages: older, hasMore: more } = await getDirectMessagesPage(user.id, chatId, {
+        limit: 40,
+        beforeCreatedAt: oldest.created_at,
+      });
+      if (activeChatIdRef.current !== chatId) return;
+
+      setHasMore(more);
+      if (older.length > 0) {
+        pendingScrollModeRef.current = { type: 'prepend', prevScrollHeight, prevScrollTop };
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !seen.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+      }
+    } catch {
+      // ignore transient history error
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [user, selectedUser, hasMore, messages]);
+
+  const handleMessagesScroll = useCallback(
+    (e) => {
+      const el = e.currentTarget;
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      const nearBottom = distanceFromBottom <= 90;
+      isNearBottomRef.current = nearBottom;
+      setShowScrollBtn(!nearBottom);
+      if (nearBottom) {
+        setUnreadIncoming(0);
+      }
+      if (el.scrollTop <= 80 && hasMore && !loadingOlderRef.current && !loadingChat) {
+        loadOlderMessages();
+      }
+    },
+    [hasMore, loadingChat, loadOlderMessages]
+  );
 
   // Typing indicator broadcast channel for active DM
   useEffect(() => {
@@ -232,11 +398,35 @@ export default function FriendChatPage() {
               setMessages((prev) =>
                 prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
               );
-            } else {
-              loadMessages();
-              if (payload.eventType === 'INSERT' && selectedUser) {
-                bumpConversationToTop(selectedUser, row.created_at || new Date().toISOString());
+            } else if (payload.eventType === 'DELETE' && payload.old) {
+              setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
+            } else if (payload.eventType === 'INSERT' && payload.new) {
+              const incoming = payload.new;
+              if (!isNearBottomRef.current && incoming.sender_id === selectedUser.id) {
+                setUnreadIncoming((c) => c + 1);
               }
+              pendingScrollModeRef.current = 'realtime';
+              setMessages((prev) => {
+                if (prev.some((m) => m.id === incoming.id)) return prev;
+                const withoutOpt = prev.filter(
+                  (m) =>
+                    !(
+                      String(m.id).startsWith('opt-') &&
+                      m.sender_id === incoming.sender_id &&
+                      m.content === incoming.content
+                    )
+                );
+                const next = [...withoutOpt, incoming];
+                setLocalCached(`dm_msgs:${user.id}:${selectedUser.id}`, {
+                  messages: next.slice(-40),
+                  hasMore,
+                });
+                return next;
+              });
+              if (incoming.sender_id === selectedUser.id) {
+                markDirectMessagesRead(user.id, selectedUser.id).catch(() => {});
+              }
+              bumpConversationToTop(selectedUser, incoming.created_at || new Date().toISOString());
             }
           } else {
             loadContacts();
@@ -248,7 +438,7 @@ export default function FriendChatPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user, selectedUser, loadMessages, loadContacts]);
+  }, [user, selectedUser, hasMore, loadContacts, bumpConversationToTop]);
 
   const sidebarUsers = useMemo(() => {
     const map = new Map();
@@ -300,14 +490,41 @@ export default function FriendChatPage() {
     const trimmed = (overrideContent ?? text).trim();
     if (!trimmed || sending || !selectedUser || blockedByPreFriendLimit || isBlocked) return;
 
+    const targetChat = selectedUser;
+    const optId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      id: optId,
+      sender_id: user.id,
+      receiver_id: targetChat.id,
+      content: trimmed,
+      created_at: new Date().toISOString(),
+      is_read: false,
+      pending: true,
+    };
+
+    pendingScrollModeRef.current = 'send';
+    setMessages((prev) => [...prev, optimisticMsg]);
+    if (!overrideContent) setText('');
+    setGifOpen(false);
     setSending(true);
+
     try {
-      const msg = await sendDirectMessage(selectedUser.id, trimmed);
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      bumpConversationToTop(selectedUser, msg.created_at || new Date().toISOString());
-      if (!overrideContent) setText('');
-      setGifOpen(false);
+      const msg = await sendDirectMessage(targetChat.id, trimmed);
+      setMessages((prev) => {
+        const alreadyHasReal = prev.some((m) => m.id === msg.id);
+        const next = alreadyHasReal
+          ? prev.filter((m) => m.id !== optId)
+          : prev.map((m) => (m.id === optId ? msg : m));
+        setLocalCached(`dm_msgs:${user.id}:${targetChat.id}`, {
+          messages: next.slice(-40),
+          hasMore,
+        });
+        return next;
+      });
+      bumpConversationToTop(targetChat, msg.created_at || new Date().toISOString());
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== optId));
+      if (!overrideContent) setText(trimmed);
       toast(err.message || 'Could not send message.', 'error');
     } finally {
       setSending(false);
@@ -366,9 +583,9 @@ export default function FriendChatPage() {
     new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div>
-      <div style={{ marginBottom: 16 }}>
-        <h1 style={{ margin: '0 0 4px', fontSize: 22, fontWeight: 700 }}>Friend Chat</h1>
+    <div className="friend-chat-page">
+      <div style={{ marginBottom: 12, flexShrink: 0 }}>
+        <h1 style={{ margin: '0 0 2px', fontSize: 22, fontWeight: 700 }}>Friend Chat</h1>
         <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13.5 }}>
           Chat directly with your StudySpace friends and incoming message requests.
         </p>
@@ -396,9 +613,7 @@ export default function FriendChatPage() {
           </div>
 
           {loadingList ? (
-            <div style={{ padding: 16, color: 'var(--text-muted)', fontSize: 13 }}>
-              Loading chats...
-            </div>
+            <BookLoader size="section" label="Loading chats..." />
           ) : sidebarUsers.length === 0 ? (
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Users size={24} style={{ opacity: 0.5, marginBottom: 6 }} />
@@ -549,17 +764,20 @@ export default function FriendChatPage() {
                   ref={messagesBoxRef}
                   className="space-chat-messages"
                   style={{ flex: 1 }}
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                    setShowScrollBtn(!nearBottom);
-                  }}
+                  onScroll={handleMessagesScroll}
                 >
-                  {loadingChat ? (
-                    <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
-                      Loading messages...
-                    </div>
-                  ) : messages.length === 0 ? (
+                  <div
+                    ref={messagesContentRef}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 'auto' }}
+                  >
+                    {loadingOlder && (
+                      <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
+                        <BookLoader size="inline" />
+                      </div>
+                    )}
+                    {loadingChat ? (
+                      <BookLoader size="section" label="Loading messages..." />
+                    ) : messages.length === 0 ? (
                     <div style={{ textAlign: 'center', marginTop: 60, color: 'var(--text-secondary)' }}>
                       <MessageSquare size={28} style={{ opacity: 0.45, marginBottom: 8 }} />
                       <p style={{ margin: 0 }}>
@@ -650,13 +868,14 @@ export default function FriendChatPage() {
                     </div>
                   )}
                   <div ref={bottomRef} />
+                  </div>
                 </div>
 
                 {showScrollBtn && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={scrollToBottom}
+                    onClick={() => scrollToBottom('smooth')}
                     style={{
                       position: 'absolute',
                       bottom: 12,
@@ -664,7 +883,10 @@ export default function FriendChatPage() {
                       boxShadow: 'var(--shadow-md)',
                     }}
                   >
-                    <ArrowDown size={14} /> Scroll to bottom
+                    <ArrowDown size={14} />{' '}
+                    {unreadIncoming > 0
+                      ? `${unreadIncoming} new message${unreadIncoming === 1 ? '' : 's'}`
+                      : 'Scroll to bottom'}
                   </button>
                 )}
               </div>

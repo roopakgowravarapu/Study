@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured } from '../supabase/client';
+import BookLoader from './BookLoader';
 
 export default function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -13,7 +14,7 @@ export default function ProtectedRoute({ children }) {
   if (loading) {
     return (
       <div className="auth-page">
-        <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Loading workspace...</div>
+        <BookLoader size="page" label="Loading workspace..." />
       </div>
     );
   }
