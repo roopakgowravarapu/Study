@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Download, Presentation, ExternalLink } from 'lucide-react';
+import { FileText, Download, Presentation, ExternalLink, RotateCcw } from 'lucide-react';
 import Modal from './Modal';
 import BookLoader from './BookLoader';
 import { convertPptUrlToPdf } from '../utils/pptToPdf';
@@ -36,7 +36,8 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
 
     try {
       const signedUrl = await getSignedUrl(resource);
-      const result = await convertPptUrlToPdf(signedUrl, resource.file_name);
+      const cacheId = resource.id ? `${resource.id}:${resource.updated_at || resource.file_size || ''}` : '';
+      const result = await convertPptUrlToPdf(signedUrl, resource.file_name, cacheId);
 
       if (tab && !tab.closed) {
         tab.location.href = result.blobUrl;
@@ -110,6 +111,22 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
     a.remove();
   };
 
+  const handleDownloadOriginal = async () => {
+    try {
+      const signedUrl = await getSignedUrl(resource);
+      const a = document.createElement('a');
+      a.href = signedUrl;
+      a.download = resource.file_name;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      setError(err.message || 'Unable to download original file.');
+    }
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -118,8 +135,25 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
       maxWidth={pdfResult ? 880 : 480}
     >
       {error && (
-        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+        <div className="alert alert-error" style={{ marginBottom: 14, flexDirection: 'column', gap: 10 }}>
           <span>{error}</span>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => openPdfInNewTab(false)}
+              disabled={converting}
+            >
+              <RotateCcw size={13} /> Retry Conversion
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleDownloadOriginal}
+            >
+              <Download size={13} /> Download Original
+            </button>
+          </div>
         </div>
       )}
 

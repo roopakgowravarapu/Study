@@ -591,79 +591,111 @@ async function renderSlideBackground({ ctx, doc, rels, zip, themeColors, imageCa
   return false;
 }
 
-function extractLegacyPptLines(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const chunks = [];
-  let current = '';
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const code = bytes[i] | (bytes[i + 1] << 8);
-    if ((code >= 32 && code <= 126) || code === 10 || code === 13) {
-      current += String.fromCharCode(code);
-    } else {
-      if (current.trim().length >= 4) chunks.push(current.trim());
-      current = '';
-    }
-  }
-  if (current.trim().length >= 4) chunks.push(current.trim());
+// In-memory cache for valid converted PDFs (keyed by version + resource/file identity)
+const PDF_CACHE_VERSION = 'v2';
+const convertedPdfCache = new Map();
 
-  const unique = [];
-  const seen = new Set();
-  for (const item of chunks) {
-    const clean = item.replace(/\s+/g, ' ').trim();
-    if (clean.length >= 4 && !seen.has(clean)) {
-      seen.add(clean);
-      unique.push(clean);
-    }
+export function detectPresentationFormat(buffer, fileName = '') {
+  const bytes = new Uint8Array(buffer);
+  // OLE2 Compound Document signature: D0 CF 11 E0 A1 B1 1A E1 (.ppt)
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  ) {
+    return 'ppt';
   }
-  return unique.length ? unique : ['Unable to extract text from this legacy .ppt binary file.'];
+  // ZIP / OpenXML signature: PK\x03\x04 (.pptx)
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07)
+  ) {
+    return 'pptx';
+  }
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.ppt')) return 'ppt';
+  if (lower.endsWith('.pptx')) return 'pptx';
+  return 'unknown';
 }
 
-export async function convertPptUrlToPdf(signedUrl, originalFileName = 'presentation.pptx') {
+export async function convertPptUrlToPdf(signedUrl, originalFileName = 'presentation.pptx', cacheId = '') {
+  const baseName = originalFileName.replace(/\.(pptx?|ppt)$/i, '') || 'presentation';
+  const cacheKey = cacheId ? `${PDF_CACHE_VERSION}:${cacheId}` : '';
+
+  if (cacheKey && convertedPdfCache.has(cacheKey)) {
+    const cached = convertedPdfCache.get(cacheKey);
+    if (cached?.blob && cached.blob.size > 0) {
+      return {
+        ...cached,
+        blobUrl: URL.createObjectURL(cached.blob),
+      };
+    }
+    convertedPdfCache.delete(cacheKey);
+  }
+
   const response = await fetch(signedUrl);
   if (!response.ok) {
     throw new Error('Could not fetch presentation file for PDF conversion.');
   }
   const buffer = await response.arrayBuffer();
-  const lower = originalFileName.toLowerCase();
-  const baseName = originalFileName.replace(/\.(pptx?|ppt)$/i, '') || 'presentation';
-  const warnings = new Set();
+  const format = detectPresentationFormat(buffer, originalFileName);
 
-  // Legacy .ppt binary fallback
-  if (lower.endsWith('.ppt') && !lower.endsWith('.pptx')) {
-    warnings.add('Legacy .ppt binary format uses simplified text rendering; upload .pptx for full slide graphics.');
-    const lines = extractLegacyPptLines(buffer);
-    const slides = [];
-    for (let i = 0; i < lines.length; i += 12) {
-      slides.push(lines.slice(i, i + 12));
-    }
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: [960, 540] });
-    slides.forEach((slideLines, idx) => {
-      if (idx > 0) doc.addPage([960, 540], 'landscape');
-      doc.setFillColor(250, 249, 246);
-      doc.rect(0, 0, 960, 540, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(18);
-      doc.setTextColor(20, 22, 26);
-      doc.text(`${baseName} — Slide ${idx + 1}`, 48, 52);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(13);
-      let y = 96;
-      for (const line of slideLines) {
-        if (y > 490) break;
-        const wrapped = doc.splitTextToSize(`•  ${line}`, 860);
-        doc.text(wrapped, 48, y);
-        y += wrapped.length * 18 + 8;
-      }
-    });
-    const blob = doc.output('blob');
-    return {
-      blob,
-      blobUrl: URL.createObjectURL(blob),
-      fileName: `${baseName}.pdf`,
-      slideCount: slides.length,
-      warnings: Array.from(warnings),
-    };
+  if (format === 'unknown') {
+    throw new Error('Unsupported or corrupted presentation file signature.');
   }
+
+  // Optional self-hosted LibreOffice Impress Headless backend (supports both .ppt and .pptx)
+  const converterEndpoint = import.meta.env.VITE_PPT_CONVERTER_URL?.trim();
+  if (converterEndpoint) {
+    const formData = new FormData();
+    formData.append(
+      'file',
+      new Blob([buffer], {
+        type:
+          format === 'ppt'
+            ? 'application/vnd.ms-powerpoint'
+            : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      }),
+      originalFileName
+    );
+    const convRes = await fetch(converterEndpoint, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!convRes.ok) {
+      throw new Error('Document conversion service failed to render this presentation.');
+    }
+    const pdfBlob = await convRes.blob();
+    if (!pdfBlob || pdfBlob.size === 0 || pdfBlob.type !== 'application/pdf') {
+      throw new Error('Conversion service did not return a valid PDF document.');
+    }
+    const result = {
+      blob: pdfBlob,
+      blobUrl: URL.createObjectURL(pdfBlob),
+      fileName: `${baseName}.pdf`,
+      slideCount: null,
+      warnings: [],
+    };
+    if (cacheKey) convertedPdfCache.set(cacheKey, { blob: pdfBlob, fileName: result.fileName, slideCount: null, warnings: [] });
+    return result;
+  }
+
+  // Legacy binary .ppt (OLE2) must NEVER be parsed with JSZip or raw-string extraction
+  if (format === 'ppt') {
+    throw new Error(
+      'Legacy binary .ppt files require the LibreOffice Impress conversion backend for accurate PDF rendering. Use "View Original PowerPoint" or "Download Original" below.'
+    );
+  }
+
+  const warnings = new Set();
 
   // Full .pptx visual slide compositor
   const zip = await JSZip.loadAsync(buffer);
@@ -822,11 +854,20 @@ export async function convertPptUrlToPdf(signedUrl, originalFileName = 'presenta
     throw new Error('Generated PDF was empty.');
   }
 
-  return {
+  const finalResult = {
     blob,
     blobUrl: URL.createObjectURL(blob),
     fileName: `${baseName}.pdf`,
     slideCount: slidePaths.length,
     warnings: Array.from(warnings),
   };
+  if (cacheKey) {
+    convertedPdfCache.set(cacheKey, {
+      blob,
+      fileName: finalResult.fileName,
+      slideCount: finalResult.slideCount,
+      warnings: finalResult.warnings,
+    });
+  }
+  return finalResult;
 }
