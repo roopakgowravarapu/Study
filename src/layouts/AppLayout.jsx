@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { Suspense, useEffect, useState, useRef } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   BookOpen,
@@ -25,6 +25,7 @@ import Avatar from '../components/Avatar';
 import VerifiedBadge from '../components/VerifiedBadge';
 import ChatPopupNotifier from '../components/ChatPopupNotifier';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
+import BookLoader from '../components/BookLoader';
 import { prefetchRoute } from '../utils/routePrefetch';
 
 export default function AppLayout() {
@@ -373,7 +374,11 @@ export default function AppLayout() {
         </aside>
 
         <main className="main-content">
-          <Outlet context={{ refreshKey, triggerWorkspaceRefresh, openModal: setActiveModal }} />
+          <Suspense fallback={<BookLoader size="section" />}>
+            <div key={location.pathname} className="page-transition-stage">
+              <Outlet context={{ refreshKey, triggerWorkspaceRefresh, openModal: setActiveModal }} />
+            </div>
+          </Suspense>
         </main>
       </div>
 

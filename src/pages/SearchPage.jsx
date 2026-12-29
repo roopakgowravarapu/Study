@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Search, BookOpen, Users, Folder, FileText, Eye, Download } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -6,9 +6,10 @@ import { useToast } from '../context/ToastContext';
 import { globalSearch } from '../services/socialService';
 import { getPreviewSignedUrl, downloadFileResource } from '../services/resourcesService';
 import Avatar from '../components/Avatar';
-import PptPreviewModal from '../components/PptPreviewModal';
 import BookLoader from '../components/BookLoader';
 import { formatDate, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
+
+const PptPreviewModal = lazy(() => import('../components/PptPreviewModal'));
 
 export default function SearchPage() {
   const { user } = useAuth();
@@ -290,12 +291,16 @@ export default function SearchPage() {
         </div>
       )}
 
-      <PptPreviewModal
-        isOpen={Boolean(pptPreviewResource)}
-        onClose={() => setPptPreviewResource(null)}
-        resource={pptPreviewResource}
-        getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
-      />
+      {pptPreviewResource && (
+        <Suspense fallback={null}>
+          <PptPreviewModal
+            isOpen={Boolean(pptPreviewResource)}
+            onClose={() => setPptPreviewResource(null)}
+            resource={pptPreviewResource}
+            getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

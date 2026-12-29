@@ -1,10 +1,4 @@
 const routeLoaders = {
-  '/recent': () => import('../pages/RecentResourcesPage'),
-  '/search': () => import('../pages/SearchPage'),
-  '/friends': () => import('../pages/FriendsPage'),
-  '/chat': () => import('../pages/FriendChatPage'),
-  '/notifications': () => import('../pages/NotificationsPage'),
-  '/profile': () => import('../pages/ProfilePage'),
   '/host': () => import('../pages/HostPanelPage'),
   '/subject': () => import('../pages/SubjectPage'),
   '/space': () => import('../pages/SpacePage'),
@@ -23,7 +17,7 @@ export function prefetchRoute(path) {
 }
 
 export function prefetchCoreRoutes(includeHost = false) {
-  const paths = ['/friends', '/notifications', '/recent', '/chat', '/profile', '/search', '/space', '/subject'];
+  const paths = ['/space', '/subject'];
   if (includeHost) paths.push('/host');
 
   const run = () => {
@@ -33,8 +27,8 @@ export function prefetchCoreRoutes(includeHost = false) {
   };
 
   if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-    window.requestIdleCallback(run, { timeout: 1500 });
+    window.requestIdleCallback(run, { timeout: 1200 });
   } else {
-    setTimeout(run, 400);
+    setTimeout(run, 300);
   }
 }

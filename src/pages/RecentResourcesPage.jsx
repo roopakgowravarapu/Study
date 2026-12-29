@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Clock, Eye, Download, ExternalLink, FileText } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -8,9 +8,10 @@ import {
   downloadFileResource,
 } from '../services/resourcesService';
 import { formatDate, formatFileSize, getFileCategory, isOfficeDocument, isPresentationFile } from '../utils/formatters';
-import PptPreviewModal from '../components/PptPreviewModal';
 import BookLoader from '../components/BookLoader';
 import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
+
+const PptPreviewModal = lazy(() => import('../components/PptPreviewModal'));
 
 export default function RecentResourcesPage() {
   const { user } = useAuth();
@@ -210,12 +211,16 @@ export default function RecentResourcesPage() {
         </div>
       )}
 
-      <PptPreviewModal
-        isOpen={Boolean(pptPreviewResource)}
-        onClose={() => setPptPreviewResource(null)}
-        resource={pptPreviewResource}
-        getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
-      />
+      {pptPreviewResource && (
+        <Suspense fallback={null}>
+          <PptPreviewModal
+            isOpen={Boolean(pptPreviewResource)}
+            onClose={() => setPptPreviewResource(null)}
+            resource={pptPreviewResource}
+            getSignedUrl={(r) => getPreviewSignedUrl(r, user.id)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

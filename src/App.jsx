@@ -15,6 +15,12 @@ import { isHostUser } from './services/hostService';
 import LoginPage from './pages/LoginPage';
 import SignUpPage from './pages/SignUpPage';
 import DashboardPage from './pages/DashboardPage';
+import FriendsPage from './pages/FriendsPage';
+import FriendChatPage from './pages/FriendChatPage';
+import NotificationsPage from './pages/NotificationsPage';
+import SearchPage from './pages/SearchPage';
+import RecentResourcesPage from './pages/RecentResourcesPage';
+import ProfilePage from './pages/ProfilePage';
 
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
@@ -23,13 +29,7 @@ const SpacePage = lazy(() => import('./pages/SpacePage'));
 const MemberLibraryPage = lazy(() => import('./pages/MemberLibraryPage'));
 const SpaceMemberSubjectPage = lazy(() => import('./pages/SpaceMemberSubjectPage'));
 const JoinSpaceInvitePage = lazy(() => import('./pages/JoinSpaceInvitePage'));
-const FriendsPage = lazy(() => import('./pages/FriendsPage'));
-const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
-const SearchPage = lazy(() => import('./pages/SearchPage'));
-const RecentResourcesPage = lazy(() => import('./pages/RecentResourcesPage'));
-const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const HostPanelPage = lazy(() => import('./pages/HostPanelPage'));
-const FriendChatPage = lazy(() => import('./pages/FriendChatPage'));
 
 function PageFallback() {
   return <BookLoader size="page" label="Loading..." fullHeight />;
@@ -69,13 +69,26 @@ export default function App() {
             <MaintenanceGate>
               <CallOverlay />
               <ErrorBoundary>
-                <Suspense fallback={<PageFallback />}>
-            <Routes>
-              {/* Public Auth Routes */}
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/signup" element={<SignUpPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Routes>
+                  {/* Public Auth Routes */}
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/signup" element={<SignUpPage />} />
+                  <Route
+                    path="/forgot-password"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <ForgotPasswordPage />
+                      </Suspense>
+                    }
+                  />
+                  <Route
+                    path="/reset-password"
+                    element={
+                      <Suspense fallback={<PageFallback />}>
+                        <ResetPasswordPage />
+                      </Suspense>
+                    }
+                  />
 
               {/* Protected Workspace Routes */}
               <Route
@@ -106,7 +119,6 @@ export default function App() {
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
-          </Suspense>
           </ErrorBoundary>
           </MaintenanceGate>
         </HashRouter>

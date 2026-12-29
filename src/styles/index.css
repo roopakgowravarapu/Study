@@ -2160,13 +2160,35 @@ button {
   letter-spacing: -0.01em;
 }
 
-/* Snappy 100-140ms transitions without blocking interaction */
-.main-content > * {
+/* Snappy 120-150ms transitions without blocking interaction */
+.page-transition-stage {
+  min-height: 0;
+  width: 100%;
   animation: pageEnter 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .sidebar-link {
-  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    transform 0.1s ease,
+    box-shadow 0.12s ease;
+}
+
+.sidebar-link:active {
+  transform: scale(0.985);
 }
 
 .btn {
@@ -2180,7 +2202,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .book-flip-page,
-  .main-content > *,
+  .page-transition-stage,
   .modal-panel,
   .dropdown-menu,
   .toast,
