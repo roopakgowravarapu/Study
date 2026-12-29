@@ -90,6 +90,16 @@ export default function FriendChatPage() {
     }
   }, []);
 
+  const bumpConversationToTop = useCallback((partner, isoTime) => {
+    setDmPartners((prev) => {
+      const existing = prev.find((p) => p.id === partner.id);
+      const updated = existing
+        ? { ...existing, last_message_at: isoTime }
+        : { ...partner, unread_count: 0, last_message_at: isoTime };
+      return [updated, ...prev.filter((p) => p.id !== partner.id)];
+    });
+  }, []);
+
   const loadContacts = useCallback(async () => {
     if (!user) return;
     const cacheKey = `dm_contacts:${user.id}`;
@@ -474,16 +484,6 @@ export default function FriendChatPage() {
   const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
   const isBlocked = blockStatus.closedByMe || blockStatus.closedByOther;
   const blockedByPreFriendLimit = Boolean(selectedUser && !isFriend && mySentCount >= 1);
-
-  const bumpConversationToTop = useCallback((partner, isoTime) => {
-    setDmPartners((prev) => {
-      const existing = prev.find((p) => p.id === partner.id);
-      const updated = existing
-        ? { ...existing, last_message_at: isoTime }
-        : { ...partner, unread_count: 0, last_message_at: isoTime };
-      return [updated, ...prev.filter((p) => p.id !== partner.id)];
-    });
-  }, []);
 
   const handleSend = async (e, overrideContent = null) => {
     e?.preventDefault();

@@ -8,6 +8,7 @@ import MaintenanceGate from './components/MaintenanceGate';
 import CallOverlay from './components/CallOverlay';
 import AppLayout from './layouts/AppLayout';
 import BookLoader from './components/BookLoader';
+import ErrorBoundary from './components/ErrorBoundary';
 import { prefetchCoreRoutes } from './utils/routePrefetch';
 import { isHostUser } from './services/hostService';
 
@@ -67,7 +68,8 @@ export default function App() {
             <RoutePrefetcher />
             <MaintenanceGate>
               <CallOverlay />
-              <Suspense fallback={<PageFallback />}>
+              <ErrorBoundary>
+                <Suspense fallback={<PageFallback />}>
             <Routes>
               {/* Public Auth Routes */}
               <Route path="/login" element={<LoginPage />} />
@@ -105,6 +107,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
           </MaintenanceGate>
         </HashRouter>
         </CallProvider>

@@ -15,9 +15,11 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
     () => localStorage.getItem(PPT_ALWAYS_PDF_KEY) === '1'
   );
   const autoRanRef = useRef(false);
+  const convertingRef = useRef(false);
 
   const openPdfInNewTab = useCallback(async (savePreference = false) => {
-    if (!resource) return;
+    if (!resource || convertingRef.current) return;
+    convertingRef.current = true;
     setError('');
     setConverting(true);
     if (savePreference) {
@@ -46,6 +48,7 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
       if (tab && !tab.closed) tab.close();
       setError(err.message || 'Could not convert this PowerPoint to PDF.');
     } finally {
+      convertingRef.current = false;
       setConverting(false);
     }
   }, [resource, getSignedUrl, onClose]);
@@ -183,6 +186,11 @@ export default function PptPreviewModal({ isOpen, onClose, resource, getSignedUr
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {pdfResult.warnings?.length > 0 && (
+            <div className="alert alert-info" style={{ marginBottom: 0 }}>
+              <span>{pdfResult.warnings.join(' ')}</span>
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span className="badge badge-accent">{pdfResult.slideCount} slides converted to PDF</span>
             <div style={{ display: 'flex', gap: 8 }}>
