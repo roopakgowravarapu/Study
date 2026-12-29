@@ -2031,30 +2031,65 @@ button {
    HAND-SKETCHED BOOK LOADER & PERFORMANCE MOTION
    ============================================================================ */
 .book-loader-wrap {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 20px 12px;
+  width: 100%;
+  padding: 28px 12px;
   background: transparent;
   color: var(--text-primary);
 }
 
-.book-loader-wrap.book-loader-full {
-  width: 100%;
-  min-height: 55vh;
+.book-loader-wrap.book-loader-page {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  width: auto;
+  padding: 0;
+  pointer-events: none;
+  background: transparent;
 }
 
 .book-loader-wrap.book-loader-inline {
+  display: inline-flex;
+  width: auto;
   padding: 0;
-  gap: 0;
 }
 
 .book-loader-stage {
   position: relative;
-  perspective: 420px;
+  perspective: 540px;
   transform-style: preserve-3d;
+}
+
+.book-loader-page .book-loader-stage {
+  width: 180px;
+  height: 180px;
+}
+
+.book-loader-section .book-loader-stage {
+  width: 64px;
+  height: 64px;
+}
+
+.book-loader-inline .book-loader-stage {
+  width: 26px;
+  height: 26px;
+}
+
+@media (max-width: 1024px) {
+  .book-loader-page .book-loader-stage {
+    width: 150px;
+    height: 150px;
+  }
+}
+
+@media (max-width: 640px) {
+  .book-loader-page .book-loader-stage {
+    width: 120px;
+    height: 120px;
+  }
 }
 
 .book-loader-svg,

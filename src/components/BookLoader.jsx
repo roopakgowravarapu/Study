@@ -4,31 +4,30 @@ export default function BookLoader({
   fullHeight = false,
   className = '',
 }) {
-  const px = size === 'page' ? 92 : size === 'inline' ? 28 : 52;
+  const isPage = size === 'page' || fullHeight;
   const isInline = size === 'inline';
+  const modeClass = isPage
+    ? 'book-loader-page'
+    : isInline
+    ? 'book-loader-inline'
+    : 'book-loader-section';
 
   return (
     <div
-      className={`book-loader-wrap ${fullHeight ? 'book-loader-full' : ''} ${
-        isInline ? 'book-loader-inline' : ''
-      } ${className}`}
+      className={`book-loader-wrap ${modeClass} ${className}`}
       role="status"
       aria-live="polite"
       aria-label={label || 'Loading'}
     >
-      <div
-        className="book-loader-stage"
-        style={{ width: px, height: Math.round(px * 0.76) }}
-        aria-hidden="true"
-      >
-        {/* Hand-sketched open book base */}
+      <div className="book-loader-stage" aria-hidden="true">
+        {/* Hand-sketched open book base (tight viewBox so book fills the frame) */}
         <svg
-          viewBox="0 0 120 90"
+          viewBox="5 15 110 70"
           className="book-loader-svg"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          {/* Subtle desk shadow */}
+          {/* Subtle hand-drawn ground line */}
           <path
             d="M14 78 Q60 83 106 78"
             stroke="currentColor"
@@ -86,7 +85,7 @@ export default function BookLoader({
         </svg>
 
         {/* Continuously flipping right-to-left sketched pages */}
-        <svg viewBox="0 0 120 90" className="book-flip-page flip-1" fill="none">
+        <svg viewBox="5 15 110 70" className="book-flip-page flip-1" fill="none">
           <path
             d="M60 26 C74 20, 92 19, 106 23 L107 69 C92 65, 75 66, 60 71 Z"
             className="book-page-fill"
@@ -99,7 +98,7 @@ export default function BookLoader({
           <path d="M71 52 Q83 50 94 51" className="book-ink-line" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
 
-        <svg viewBox="0 0 120 90" className="book-flip-page flip-2" fill="none">
+        <svg viewBox="5 15 110 70" className="book-flip-page flip-2" fill="none">
           <path
             d="M60 26 C74 20, 92 19, 106 23 L107 69 C92 65, 75 66, 60 71 Z"
             className="book-page-fill"
@@ -112,8 +111,6 @@ export default function BookLoader({
           <path d="M71 53 Q82 51 93 52" className="book-ink-line" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       </div>
-
-      {label && !isInline && <span className="book-loader-label">{label}</span>}
     </div>
   );
 }
