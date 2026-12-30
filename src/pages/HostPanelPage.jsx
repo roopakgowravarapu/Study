@@ -22,9 +22,9 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Avatar from '../components/Avatar';
 import Modal from '../components/Modal';
-import VerifiedBadge from '../components/VerifiedBadge';
+import VerifiedBadge, { ScallopedTick, StudySpaceLogoIcon } from '../components/VerifiedBadge';
 import BookLoader from '../components/BookLoader';
-import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
+import { getLocalCached, setLocalCached, dedupeRequest, invalidateCache } from '../utils/cache';
 import {
   isHostUser,
   getHostDashboardData,
@@ -90,10 +90,12 @@ export default function HostPanelPage() {
   const [togglingRegistrations, setTogglingRegistrations] = useState(false);
 
   const [badgeUser, setBadgeUser] = useState(null);
-  const [badgeGlobal, setBadgeGlobal] = useState(false);
-  const [badgeGold, setBadgeGold] = useState(false);
-  const [badgeAffiliatedBy, setBadgeAffiliatedBy] = useState('StudySpace');
-  const [badgeNote, setBadgeNote] = useState('');
+  const [badgeVerType, setBadgeVerType] = useState('none'); // 'none' | 'blue' | 'gold'
+  const [badgeVerDesc, setBadgeVerDesc] = useState('');
+  const [badgeAffMode, setBadgeAffMode] = useState('none'); // 'none' | 'studyspace' | 'self' | 'other'
+  const [badgeAffAccountId, setBadgeAffAccountId] = useState('');
+  const [badgeAffSearch, setBadgeAffSearch] = useState('');
+  const [badgeAffDesc, setBadgeAffDesc] = useState('');
 
   const isHost = isHostUser(user);
 
@@ -895,13 +897,7 @@ export default function HostPanelPage() {
                         <div>
                           <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                             <span>{u.nickname}</span>
-                            <VerifiedBadge
-                              globalVerified={u.is_verified}
-                              isGoldVerified={u.is_gold_verified}
-                              username={u.username}
-                              verifiedNote={u.verified_note}
-                              affiliatedBy={u.affiliated_by}
-                            />
+                            <VerifiedBadge profile={u} size={15} />
                             {isSelf && <span className="badge badge-accent">Host</span>}
                             {isOnline && (
                               <span
@@ -940,22 +936,48 @@ export default function HostPanelPage() {
                         <button
                           type="button"
                           className={`btn btn-sm ${
-                            u.is_gold_verified || u.is_verified ? 'btn-primary' : 'btn-secondary'
+                            u.verification_type === 'gold' ||
+                            u.verification_type === 'blue' ||
+                            u.is_gold_verified ||
+                            u.is_verified ||
+                            u.affiliation_type === 'studyspace' ||
+                            u.affiliation_type === 'account'
+                              ? 'btn-primary'
+                              : 'btn-secondary'
                           }`}
                           onClick={() => {
+                            const ver =
+                              u.verification_type && u.verification_type !== 'none'
+                                ? u.verification_type
+                                : u.is_gold_verified
+                                ? 'gold'
+                                : u.is_verified
+                                ? 'blue'
+                                : 'none';
+                            const affType = u.affiliation_type || 'none';
+                            let mode = 'none';
+                            if (affType === 'studyspace') {
+                              mode = 'studyspace';
+                            } else if (affType === 'account') {
+                              mode = u.affiliated_account_id === user.id ? 'self' : 'other';
+                            } else if ((ver === 'blue' || ver === 'gold') && u.affiliated_by) {
+                              mode =
+                                u.affiliated_by.toLowerCase() === 'studyspace'
+                                  ? 'studyspace'
+                                  : 'self';
+                            }
                             setBadgeUser(u);
-                            setBadgeGlobal(Boolean(u.is_verified));
-                            setBadgeGold(Boolean(u.is_gold_verified));
-                            setBadgeAffiliatedBy(u.affiliated_by || 'StudySpace');
-                            setBadgeNote(u.verified_note || '');
+                            setBadgeVerType(ver);
+                            setBadgeVerDesc(u.verification_description || u.verified_note || '');
+                            setBadgeAffMode(mode);
+                            setBadgeAffAccountId(
+                              mode === 'self' ? user.id : u.affiliated_account_id || ''
+                            );
+                            setBadgeAffSearch('');
+                            setBadgeAffDesc(u.affiliation_description || '');
                           }}
                         >
-                          <BadgeCheck size={13} />{' '}
-                          {u.is_gold_verified
-                            ? 'Gold Badge'
-                            : u.is_verified
-                            ? 'Verified'
-                            : 'Badge / Affiliate'}
+                          <BadgeCheck size={13} /> Badge / Affiliate
                         </button>
                         <button
                           type="button"
@@ -1157,100 +1179,277 @@ export default function HostPanelPage() {
         isOpen={Boolean(badgeUser)}
         onClose={() => setBadgeUser(null)}
         title={`Badge & Affiliation — ${badgeUser?.nickname || ''}`}
+        maxWidth={540}
       >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!badgeUser) return;
-            setSaving(true);
-            try {
-              await hostSetUserBadge({
-                userId: badgeUser.id,
-                globalVerified: badgeGlobal,
-                goldVerified: badgeGold,
-                verifiedNote: badgeNote,
-                affiliatedBy: badgeAffiliatedBy,
-              });
-              toast(`Updated badge for ${badgeUser.nickname}.`, 'success');
-              setBadgeUser(null);
-              loadData();
-            } catch (err) {
-              toast(err.message || 'Failed to update badge.', 'error');
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={badgeGlobal}
-                onChange={(e) => setBadgeGlobal(e.target.checked)}
-              />
-              <span>Blue Global Verified Tick</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={badgeGold}
-                onChange={(e) => setBadgeGold(e.target.checked)}
-              />
-              <span style={{ color: '#b45309', fontWeight: 600 }}>Gold Official / VIP Tick</span>
-            </label>
-          </div>
+        {(() => {
+          const allUsers = data.users || [];
+          const resolvedAffType =
+            badgeAffMode === 'none'
+              ? 'none'
+              : badgeAffMode === 'studyspace'
+              ? 'studyspace'
+              : 'account';
+          const resolvedAffId =
+            badgeAffMode === 'self'
+              ? user?.id || null
+              : badgeAffMode === 'other'
+              ? badgeAffAccountId || null
+              : null;
+          const selectedAffAccount = resolvedAffId
+            ? allUsers.find((usr) => usr.id === resolvedAffId) || null
+            : null;
+          const affCandidates = allUsers.filter((usr) => {
+            if (badgeUser && usr.id === badgeUser.id) return false;
+            const query = badgeAffSearch.trim().toLowerCase();
+            if (!query) return true;
+            return (
+              usr.nickname?.toLowerCase().includes(query) ||
+              usr.username?.toLowerCase().includes(query)
+            );
+          });
 
-          <div className="form-group">
-            <label className="form-label">Affiliated By</label>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${
-                  badgeAffiliatedBy === 'StudySpace' ? 'btn-primary' : 'btn-secondary'
-                }`}
-                onClick={() => setBadgeAffiliatedBy('StudySpace')}
-              >
-                StudySpace
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${
-                  badgeAffiliatedBy !== 'StudySpace' ? 'btn-primary' : 'btn-secondary'
-                }`}
-                onClick={() => setBadgeAffiliatedBy('Roopak (Host)')}
-              >
-                Me (Roopak / Host)
-              </button>
-            </div>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="StudySpace or your name..."
-              value={badgeAffiliatedBy}
-              onChange={(e) => setBadgeAffiliatedBy(e.target.value)}
-            />
-          </div>
+          return (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!badgeUser || saving) return;
+                if (badgeAffMode === 'other' && !selectedAffAccount) {
+                  toast('Please select an existing authorized account for affiliation.', 'error');
+                  return;
+                }
+                setSaving(true);
+                try {
+                  await hostSetUserBadge({
+                    userId: badgeUser.id,
+                    verificationType: badgeVerType,
+                    verificationDescription: badgeVerDesc,
+                    affiliationType: resolvedAffType,
+                    affiliatedAccountId: resolvedAffId,
+                    affiliationDescription: resolvedAffType === 'none' ? '' : badgeAffDesc,
+                  });
+                  invalidateCache('host_dashboard:');
+                  toast(`Updated badge & affiliation for ${badgeUser.nickname}.`, 'success');
+                  setBadgeUser(null);
+                  loadData();
+                } catch (err) {
+                  toast(err.message || 'Failed to update badge.', 'error');
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {/* Live Preview */}
+              {badgeUser && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    marginBottom: 16,
+                  }}
+                >
+                  <Avatar src={badgeUser.avatar_url} name={badgeUser.nickname} size={40} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 14.5 }}>
+                      <span>{badgeUser.nickname}</span>
+                      <VerifiedBadge
+                        verificationType={badgeVerType}
+                        verificationDescription={badgeVerDesc}
+                        affiliationType={resolvedAffType}
+                        affiliatedAccountId={resolvedAffId}
+                        affiliationDescription={badgeAffDesc}
+                        previewAffiliatedAccount={selectedAffAccount}
+                        username={badgeUser.username}
+                        interactive={false}
+                        size={16}
+                      />
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      @{badgeUser.username}
+                    </div>
+                  </div>
+                  <span className="badge" style={{ marginLeft: 'auto' }}>
+                    Live Preview
+                  </span>
+                </div>
+              )}
 
-          <div className="form-group">
-            <label className="form-label">Custom Affiliation Text</label>
-            <textarea
-              className="form-textarea"
-              rows={2}
-              placeholder="e.g. This account is affiliated by Roopak / StudySpace."
-              value={badgeNote}
-              onChange={(e) => setBadgeNote(e.target.value)}
-            />
-          </div>
+              {/* Verification Type (Mutually Exclusive Radios) */}
+              <div className="form-group">
+                <label className="form-label">Verification Type</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verificationType"
+                      checked={badgeVerType === 'none'}
+                      onChange={() => setBadgeVerType('none')}
+                    />
+                    <span>No Verification</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verificationType"
+                      checked={badgeVerType === 'blue'}
+                      onChange={() => setBadgeVerType('blue')}
+                    />
+                    <ScallopedTick type="blue" size={16} />
+                    <span>Blue Verified Tick</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="verificationType"
+                      checked={badgeVerType === 'gold'}
+                      onChange={() => setBadgeVerType('gold')}
+                    />
+                    <ScallopedTick type="gold" size={16} />
+                    <span style={{ color: '#b45309', fontWeight: 600 }}>Gold Official / VIP Tick</span>
+                  </label>
+                </div>
+              </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="btn btn-secondary" onClick={() => setBadgeUser(null)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Badge'}
-            </button>
-          </div>
-        </form>
+              <div className="form-group">
+                <label className="form-label">Verification Description</label>
+                <textarea
+                  className="form-textarea"
+                  rows={2}
+                  placeholder="Explain why this account is verified..."
+                  value={badgeVerDesc}
+                  onChange={(e) => setBadgeVerDesc(e.target.value)}
+                />
+              </div>
+
+              {/* Independent Affiliation Options */}
+              <div className="form-group">
+                <label className="form-label">Affiliated By</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${badgeAffMode === 'none' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setBadgeAffMode('none');
+                      setBadgeAffAccountId('');
+                    }}
+                  >
+                    No Affiliation
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${badgeAffMode === 'studyspace' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setBadgeAffMode('studyspace');
+                      setBadgeAffAccountId('');
+                    }}
+                  >
+                    <StudySpaceLogoIcon size={14} /> StudySpace
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${badgeAffMode === 'self' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setBadgeAffMode('self');
+                      setBadgeAffAccountId(user?.id || '');
+                    }}
+                  >
+                    Me (Roopak / Host)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${badgeAffMode === 'other' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setBadgeAffMode('other');
+                      if (badgeAffAccountId === user?.id) setBadgeAffAccountId('');
+                    }}
+                  >
+                    Another Account
+                  </button>
+                </div>
+
+                {badgeAffMode === 'other' && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <input
+                      type="search"
+                      className="form-input"
+                      style={{ marginBottom: 8, padding: '6px 10px', fontSize: 13 }}
+                      placeholder="Search existing StudySpace accounts..."
+                      value={badgeAffSearch}
+                      onChange={(e) => setBadgeAffSearch(e.target.value)}
+                    />
+                    <div style={{ maxHeight: 145, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {affCandidates.slice(0, 20).map((cand) => {
+                        const isSelected = badgeAffAccountId === cand.id;
+                        return (
+                          <button
+                            key={cand.id}
+                            type="button"
+                            onClick={() => setBadgeAffAccountId(cand.id)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              border: isSelected ? '1px solid var(--accent)' : '1px solid transparent',
+                              backgroundColor: isSelected ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                              color: 'var(--text-primary)',
+                              textAlign: 'left',
+                              width: '100%',
+                            }}
+                          >
+                            <Avatar src={cand.avatar_url} name={cand.nickname} size={24} />
+                            <span style={{ fontWeight: 600, fontSize: 13 }}>{cand.nickname}</span>
+                            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>@{cand.username}</span>
+                          </button>
+                        );
+                      })}
+                      {affCandidates.length === 0 && (
+                        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: 6 }}>
+                          No matching accounts found.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {badgeAffMode !== 'none' && (
+                <div className="form-group">
+                  <label className="form-label">Affiliation Description</label>
+                  <textarea
+                    className="form-textarea"
+                    rows={2}
+                    placeholder="e.g. This account is officially affiliated with StudySpace."
+                    value={badgeAffDesc}
+                    onChange={(e) => setBadgeAffDesc(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setBadgeUser(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Badge'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
       <Modal
         isOpen={previewMaintOpen}

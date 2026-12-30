@@ -227,18 +227,36 @@ export async function hostSetMaintenanceMode(enabled, message, options = null) {
 
 export async function hostSetUserBadge({
   userId,
-  globalVerified,
-  goldVerified,
-  verifiedNote,
-  affiliatedBy,
+  verificationType = 'none',
+  verificationDescription = '',
+  affiliationType = 'none',
+  affiliatedAccountId = null,
+  affiliationDescription = '',
 }) {
-  const { error } = await supabase.rpc('host_set_user_badge', {
+  const { error } = await supabase.rpc('host_set_user_badge_v2', {
     p_user_id: userId,
-    p_global_verified: Boolean(globalVerified),
-    p_gold_verified: Boolean(goldVerified),
-    p_verified_note: verifiedNote || null,
-    p_affiliated_by: affiliatedBy || 'StudySpace',
+    p_verification_type: verificationType,
+    p_verification_description: verificationDescription || null,
+    p_affiliation_type: affiliationType,
+    p_affiliated_account_id: affiliationType === 'account' ? affiliatedAccountId : null,
+    p_affiliation_description: affiliationDescription || null,
   });
+
+  // Fallback to legacy RPC if v2 migration hasn't been applied in Supabase yet
+  if (error && (error.code === 'PGRST202' || String(error.message || '').includes('host_set_user_badge_v2'))) {
+    const legacyErr = (
+      await supabase.rpc('host_set_user_badge', {
+        p_user_id: userId,
+        p_global_verified: verificationType === 'blue',
+        p_gold_verified: verificationType === 'gold',
+        p_verified_note: verificationDescription || null,
+        p_affiliated_by: affiliationType === 'studyspace' ? 'StudySpace' : 'Roopak (Host)',
+      })
+    ).error;
+    if (legacyErr) throw legacyErr;
+    return;
+  }
+
   if (error) throw error;
 }
 

@@ -2206,8 +2206,154 @@ button {
   .modal-panel,
   .dropdown-menu,
   .toast,
-  .auth-orb {
+  .auth-orb,
+  .badge-popover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ============================================================================
+   X-STYLE VERIFICATION & AFFILIATION BADGES + POPOVERS
+   ============================================================================ */
+.user-badges-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.user-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: 4px;
+  transition: transform 0.1s ease, opacity 0.12s ease;
+}
+
+.user-badge-btn:hover {
+  transform: scale(1.08);
+}
+
+.user-badge-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.user-affiliation-avatar {
+  display: block;
+  border-radius: 3.5px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  background-color: var(--bg-subtle);
+}
+
+.user-affiliation-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3.5px;
+  background-color: var(--accent-subtle);
+  color: var(--accent-text);
+  font-weight: 700;
+  border: 1px solid var(--border);
+}
+
+.badge-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 290px;
+  max-width: calc(100vw - 20px);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 13px 14px;
+  box-shadow: var(--shadow-lg);
+  animation: modalPop 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.badge-popover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.badge-popover-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.badge-popover-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.badge-popover-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 2px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.badge-popover-close:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.badge-popover-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.badge-popover-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.badge-popover-foot:empty {
+  display: none;
+}
+
+.badge-popover-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.badge-popover-link:hover {
+  text-decoration: underline;
 }
