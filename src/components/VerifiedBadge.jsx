@@ -125,7 +125,9 @@ export function UserBadges({
   }
 
   const fallbackAffUsername =
-    resolvedAffType === 'account' && !rawAffAccountId && rawAffBy.toLowerCase().includes('roopak')
+    resolvedAffType === 'studyspace'
+      ? 'studyspace'
+      : resolvedAffType === 'account' && !rawAffAccountId && rawAffBy.toLowerCase().includes('roopak')
       ? 'roopak'
       : '';
 
@@ -276,7 +278,17 @@ export function UserBadges({
             onMouseLeave={scheduleClose}
           >
             {resolvedAffType === 'studyspace' ? (
-              <StudySpaceLogoIcon size={affSize} />
+              resolvedAffAccount?.avatar_url ? (
+                <img
+                  src={resolvedAffAccount.avatar_url}
+                  alt={resolvedAffAccount.nickname || 'StudySpace'}
+                  width={affSize}
+                  height={affSize}
+                  className="user-affiliation-avatar"
+                />
+              ) : (
+                <StudySpaceLogoIcon size={affSize} />
+              )
             ) : resolvedAffAccount?.avatar_url ? (
               <img
                 src={resolvedAffAccount.avatar_url}
@@ -316,7 +328,17 @@ export function UserBadges({
                 {activePopover === 'verification' ? (
                   <ScallopedTick type={resolvedVerType} size={22} />
                 ) : resolvedAffType === 'studyspace' ? (
-                  <StudySpaceLogoIcon size={24} />
+                  resolvedAffAccount?.avatar_url ? (
+                    <img
+                      src={resolvedAffAccount.avatar_url}
+                      alt={resolvedAffAccount.nickname || 'StudySpace'}
+                      width={24}
+                      height={24}
+                      className="user-affiliation-avatar"
+                    />
+                  ) : (
+                    <StudySpaceLogoIcon size={24} />
+                  )
                 ) : (
                   <Avatar
                     src={resolvedAffAccount?.avatar_url}
