@@ -17,19 +17,29 @@ import {
   LogIn,
   Shield,
   MessageSquare,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase/client';
 import { isHostUser } from '../services/hostService';
 import Avatar from '../components/Avatar';
-import VerifiedBadge from '../components/VerifiedBadge';
+import VerifiedBadge, { StudySpaceLogoIcon } from '../components/VerifiedBadge';
 import ChatPopupNotifier from '../components/ChatPopupNotifier';
 import { CreateSubjectModal, CreateSpaceModal, JoinSpaceModal } from '../components/WorkspaceModals';
 import BookLoader from '../components/BookLoader';
 import { prefetchRoute } from '../utils/routePrefetch';
 
 export default function AppLayout() {
-  const { user, profile, onlineCount } = useAuth();
+  const {
+    user,
+    profile,
+    activeProfile,
+    studySpaceProfile,
+    isActingAsStudySpace,
+    switchActiveAccount,
+    onlineCount,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -37,10 +47,12 @@ export default function AppLayout() {
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // 'subject' | 'space' | 'join' | null
   const [joinInitialCode, setJoinInitialCode] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const createMenuRef = useRef(null);
+  const switchMenuRef = useRef(null);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -81,6 +93,9 @@ export default function AppLayout() {
     const handleClickOutside = (e) => {
       if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setCreateMenuOpen(false);
+      }
+      if (switchMenuRef.current && !switchMenuRef.current.contains(e.target)) {
+        setSwitchMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -268,13 +283,95 @@ export default function AppLayout() {
             )}
           </Link>
 
+          {isHostUser(user) && (
+            <div className="dropdown-container" ref={switchMenuRef}>
+              <button
+                type="button"
+                className={`btn btn-sm ${isActingAsStudySpace ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setSwitchMenuOpen((o) => !o)}
+                title="Switch between Roopak and StudySpace official account"
+              >
+                {isActingAsStudySpace ? (
+                  <StudySpaceLogoIcon size={16} />
+                ) : (
+                  <Avatar src={profile?.avatar_url} name={profile?.nickname || 'Roopak'} size={18} />
+                )}
+                <span className="hide-xs">{isActingAsStudySpace ? 'StudySpace' : profile?.nickname || 'Roopak'}</span>
+                <ChevronDown size={13} />
+              </button>
+
+              {switchMenuOpen && (
+                <div className="dropdown-menu" style={{ minWidth: 230, right: 0 }}>
+                  <div
+                    style={{
+                      padding: '6px 10px',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                    }}
+                  >
+                    Switch Account
+                  </div>
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      switchActiveAccount('personal');
+                      setSwitchMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <Avatar src={profile?.avatar_url} name={profile?.nickname || 'Roopak'} size={22} />
+                      <span>{profile?.nickname || 'Roopak'}</span>
+                      <VerifiedBadge profile={profile} size={13} interactive={false} />
+                    </span>
+                    {!isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
+                  </button>
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      switchActiveAccount('studyspace');
+                      setSwitchMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <StudySpaceLogoIcon size={22} />
+                      <span>StudySpace</span>
+                      <VerifiedBadge
+                        profile={studySpaceProfile}
+                        username="studyspace"
+                        verificationType="gold"
+                        size={13}
+                        interactive={false}
+                      />
+                    </span>
+                    {isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <Link
             to="/profile"
-            title={profile?.nickname || 'Profile'}
+            title={activeProfile?.nickname || 'Profile'}
             onMouseEnter={() => prefetchRoute('/profile')}
             onFocus={() => prefetchRoute('/profile')}
           >
-            <Avatar src={profile?.avatar_url} name={profile?.nickname || profile?.username} size={34} />
+            {isActingAsStudySpace ? (
+              <StudySpaceLogoIcon size={34} />
+            ) : (
+              <Avatar
+                src={activeProfile?.avatar_url}
+                name={activeProfile?.nickname || activeProfile?.username}
+                size={34}
+              />
+            )}
           </Link>
         </div>
       </header>
@@ -363,10 +460,10 @@ export default function AppLayout() {
           <div style={{ marginTop: 'auto', padding: '12px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Users size={13} />
-              <span>@{profile?.username || 'student'}</span>
+              <span>@{activeProfile?.username || 'student'}</span>
               <VerifiedBadge
-                profile={profile}
-                isOwner={profile?.is_platform_owner || isHostUser(user)}
+                profile={activeProfile}
+                isOwner={activeProfile?.is_platform_owner || isHostUser(user)}
                 size={13}
               />
             </div>

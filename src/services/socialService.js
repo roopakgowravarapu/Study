@@ -226,11 +226,15 @@ export async function getDirectMessages(currentUserId, otherUserId) {
   return messages;
 }
 
-export async function sendDirectMessage(receiverId, content) {
-  const { data, error } = await supabase.rpc('send_direct_message', {
+export async function sendDirectMessage(receiverId, content, asStudySpace = false) {
+  const params = {
     p_receiver_id: receiverId,
     p_content: content.trim(),
-  });
+  };
+  if (asStudySpace) {
+    params.p_as_studyspace = true;
+  }
+  const { data, error } = await supabase.rpc('send_direct_message', params);
   if (error) throw new Error(error.message || 'Could not send message.');
   return data;
 }

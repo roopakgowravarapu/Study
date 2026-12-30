@@ -278,3 +278,25 @@ export async function hostSetRegistrationsEnabled(enabled) {
   if (error) throw error;
   return data;
 }
+
+export async function hostGetStudySpaceAccount() {
+  const fallback = {
+    id: null,
+    username: 'studyspace',
+    nickname: 'StudySpace',
+    avatar_url: `${import.meta.env.BASE_URL}studyspace-logo.svg`,
+    is_platform_owner: true,
+    is_gold_verified: true,
+    verification_type: 'gold',
+    verification_description: 'This is the official StudySpace organization account.',
+    affiliation_type: 'none',
+  };
+  if (!supabase) return fallback;
+  try {
+    const { data, error } = await supabase.rpc('host_get_studyspace_account');
+    if (error || !data) return fallback;
+    return data;
+  } catch {
+    return fallback;
+  }
+}

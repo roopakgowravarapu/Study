@@ -41,7 +41,7 @@ import {
 
 export default function FriendChatPage() {
   const { friendId } = useParams();
-  const { user, profile } = useAuth();
+  const { user, profile, isActingAsStudySpace } = useAuth();
   const { toast } = useToast();
   const { startCall } = useCall();
   const navigate = useNavigate();
@@ -509,7 +509,7 @@ export default function FriendChatPage() {
     setSending(true);
 
     try {
-      const msg = await sendDirectMessage(targetChat.id, trimmed);
+      const msg = await sendDirectMessage(targetChat.id, trimmed, isActingAsStudySpace);
       setMessages((prev) => {
         const alreadyHasReal = prev.some((m) => m.id === msg.id);
         const next = alreadyHasReal

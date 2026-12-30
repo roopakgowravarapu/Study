@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { getLocalCached, setLocalCached, clearAllUserCaches } from '../utils/cache';
-import { isHostUser, getRegistrationsEnabled } from '../services/hostService';
+import { isHostUser, getRegistrationsEnabled, hostGetStudySpaceAccount } from '../services/hostService';
 import {
   isClassroomTokenExpiringSoon,
   refreshClassroomSessionViaBackend,
@@ -17,6 +17,16 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState([]);
+  const [studySpaceProfile, setStudySpaceProfile] = useState(null);
+  const [activeAccountMode, setActiveAccountMode] = useState(() => {
+    try {
+      return sessionStorage.getItem('studyspace_host_account_mode') === 'studyspace'
+        ? 'studyspace'
+        : 'personal';
+    } catch {
+      return 'personal';
+    }
+  });
 
   const applyTheme = useCallback((theme) => {
     const t = theme === 'dark' ? 'dark' : 'light';
@@ -189,6 +199,22 @@ export function AuthProvider({ children }) {
     };
   }, [user]);
 
+  // Load official @studyspace account ONLY for Roopak (Host)
+  useEffect(() => {
+    if (!user || !isHostUser(user)) {
+      setStudySpaceProfile(null);
+      setActiveAccountMode('personal');
+      return;
+    }
+    let active = true;
+    hostGetStudySpaceAccount().then((acc) => {
+      if (active && acc) setStudySpaceProfile(acc);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
   useEffect(() => {
     if (!supabase || !user?.id) return;
@@ -252,6 +278,11 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     if (!supabase) return;
     clearAllUserCaches();
+    try {
+      sessionStorage.removeItem('studyspace_host_account_mode');
+    } catch {}
+    setActiveAccountMode('personal');
+    setStudySpaceProfile(null);
     await supabase.auth.signOut();
     setSession(null);
     setUser(null);
@@ -281,11 +312,30 @@ export function AuthProvider({ children }) {
     return null;
   }, [user, fetchProfile]);
 
+  const switchActiveAccount = useCallback(
+    (mode) => {
+      if (!isHostUser(user)) return;
+      const next = mode === 'studyspace' ? 'studyspace' : 'personal';
+      setActiveAccountMode(next);
+      try {
+        sessionStorage.setItem('studyspace_host_account_mode', next);
+      } catch {}
+    },
+    [user]
+  );
+
+  const isActingAsStudySpace = Boolean(isHostUser(user) && activeAccountMode === 'studyspace');
+  const activeProfile = isActingAsStudySpace && studySpaceProfile ? studySpaceProfile : profile;
+
   const value = useMemo(
     () => ({
       session,
       user,
       profile,
+      activeProfile,
+      studySpaceProfile,
+      isActingAsStudySpace,
+      switchActiveAccount,
       loading,
       signUp,
       signIn,
@@ -302,6 +352,10 @@ export function AuthProvider({ children }) {
       session,
       user,
       profile,
+      activeProfile,
+      studySpaceProfile,
+      isActingAsStudySpace,
+      switchActiveAccount,
       loading,
       signUp,
       signIn,
