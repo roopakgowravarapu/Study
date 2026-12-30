@@ -88,6 +88,66 @@ export default function ProfilePage() {
     };
   }, [targetProfileId]);
 
+  const saveProfileRow = async ({
+    nextNickname,
+    nextUsername,
+    nextBio,
+    nextTheme,
+    nextAvatarUrl = null,
+    updateAvatar = false,
+    nextAffiliationDesc = null,
+    updateAffiliationDesc = false,
+  }) => {
+    const { data: updatedRow, error } = await supabase.rpc('update_active_profile', {
+      p_profile_id: targetProfileId,
+      p_nickname: nextNickname,
+      p_username: nextUsername,
+      p_bio: nextBio,
+      p_theme: nextTheme,
+      p_avatar_url: nextAvatarUrl,
+      p_update_avatar: updateAvatar,
+      p_affiliation_description: nextAffiliationDesc,
+      p_update_affiliation_desc: updateAffiliationDesc,
+    });
+
+    if (!error) return updatedRow;
+
+    const msg = error.message || '';
+    const missingRpc =
+      error.code === 'PGRST202' ||
+      msg.includes('schema cache') ||
+      msg.includes('Could not find the function');
+
+    if (!missingRpc) throw error;
+
+    if (isActingAsStudySpace) {
+      throw new Error(
+        'Database migration 20261230_official_account_sync_and_permissions.sql must be run in Supabase SQL Editor first.'
+      );
+    }
+
+    const patch = {
+      nickname: nextNickname,
+      username: nextUsername,
+      bio: nextBio,
+      theme: nextTheme,
+    };
+    if (updateAvatar) patch.avatar_url = nextAvatarUrl;
+    if (updateAffiliationDesc && isHostUser(user)) {
+      patch.affiliation_description = nextAffiliationDesc || null;
+    }
+
+    const { data: fallbackRow, error: fbErr } = await supabase
+      .from('profiles')
+      .update(patch)
+      .eq('id', user.id)
+      .select('*')
+      .single();
+
+    if (fbErr) throw fbErr;
+    return fallbackRow;
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!nickname.trim()) {
@@ -115,19 +175,17 @@ export default function ProfilePage() {
         isHostUser(user) && targetProfile?.affiliated_by && targetProfile.affiliated_by !== 'none'
       );
 
-      const { data: updatedRow, error } = await supabase.rpc('update_active_profile', {
-        p_profile_id: targetProfileId,
-        p_nickname: nickname.trim(),
-        p_username: cleanUsername,
-        p_bio: bio.trim(),
-        p_theme: theme,
-        p_avatar_url: targetProfile?.avatar_url || null,
-        p_update_avatar: false,
-        p_affiliation_description: canEditAffiliationDesc ? affiliationDescription.trim() : null,
-        p_update_affiliation_desc: canEditAffiliationDesc,
+      const updatedRow = await saveProfileRow({
+        nextNickname: nickname.trim(),
+        nextUsername: cleanUsername,
+        nextBio: bio.trim(),
+        nextTheme: theme,
+        nextAvatarUrl: targetProfile?.avatar_url || null,
+        updateAvatar: false,
+        nextAffiliationDesc: canEditAffiliationDesc ? affiliationDescription.trim() : null,
+        updateAffiliationDesc: canEditAffiliationDesc,
       });
 
-      if (error) throw error;
       applyTheme(theme);
       if (updatedRow) {
         updateActiveProfileState(updatedRow);
@@ -205,18 +263,14 @@ export default function ProfilePage() {
 
       const { data } = supabase.storage.from('public-media').getPublicUrl(path);
       const cleanUsername = (username || targetProfile?.username || '').trim().toLowerCase();
-      const { data: updatedRow, error: dbErr } = await supabase.rpc('update_active_profile', {
-        p_profile_id: targetProfileId,
-        p_nickname: (nickname || targetProfile?.nickname || 'User').trim(),
-        p_username: cleanUsername,
-        p_bio: (bio ?? targetProfile?.bio ?? '').trim(),
-        p_theme: theme || targetProfile?.theme || 'light',
-        p_avatar_url: data.publicUrl,
-        p_update_avatar: true,
-        p_affiliation_description: null,
-        p_update_affiliation_desc: false,
+      const updatedRow = await saveProfileRow({
+        nextNickname: (nickname || targetProfile?.nickname || 'User').trim(),
+        nextUsername: cleanUsername,
+        nextBio: (bio ?? targetProfile?.bio ?? '').trim(),
+        nextTheme: theme || targetProfile?.theme || 'light',
+        nextAvatarUrl: data.publicUrl,
+        updateAvatar: true,
       });
-      if (dbErr) throw dbErr;
 
       if (updatedRow) {
         updateActiveProfileState(updatedRow);
@@ -237,18 +291,14 @@ export default function ProfilePage() {
     setUploadingAvatar(true);
     try {
       const cleanUsername = (username || targetProfile?.username || '').trim().toLowerCase();
-      const { data: updatedRow, error } = await supabase.rpc('update_active_profile', {
-        p_profile_id: targetProfileId,
-        p_nickname: (nickname || targetProfile?.nickname || 'User').trim(),
-        p_username: cleanUsername,
-        p_bio: (bio ?? targetProfile?.bio ?? '').trim(),
-        p_theme: theme || targetProfile?.theme || 'light',
-        p_avatar_url: null,
-        p_update_avatar: true,
-        p_affiliation_description: null,
-        p_update_affiliation_desc: false,
+      const updatedRow = await saveProfileRow({
+        nextNickname: (nickname || targetProfile?.nickname || 'User').trim(),
+        nextUsername: cleanUsername,
+        nextBio: (bio ?? targetProfile?.bio ?? '').trim(),
+        nextTheme: theme || targetProfile?.theme || 'light',
+        nextAvatarUrl: null,
+        updateAvatar: true,
       });
-      if (error) throw error;
       if (updatedRow) {
         updateActiveProfileState(updatedRow);
       } else {

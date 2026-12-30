@@ -413,3 +413,6 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.mark_account_notifications_read(boolean, uuid) TO authenticated;
+
+-- Refresh PostgREST schema cache immediately
+NOTIFY pgrst, 'reload schema';
