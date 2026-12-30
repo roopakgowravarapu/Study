@@ -14,12 +14,25 @@ import { formatDate, validateUsername } from '../utils/formatters';
 import { getLocalCached, setLocalCached, dedupeRequest } from '../utils/cache';
 
 export default function ProfilePage() {
-  const { user, profile, refreshProfile, updatePassword, signOut, applyTheme } = useAuth();
+  const {
+    user,
+    activeProfile,
+    activeProfileId,
+    isActingAsStudySpace,
+    refreshActiveProfile,
+    updateActiveProfileState,
+    updatePassword,
+    signOut,
+    applyTheme,
+  } = useAuth();
   const { toast } = useToast();
+  const targetProfile = activeProfile;
+  const targetProfileId = activeProfileId || user?.id;
 
   const [nickname, setNickname] = useState('');
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
+  const [affiliationDescription, setAffiliationDescription] = useState('');
   const [theme, setTheme] = useState('light');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -38,31 +51,32 @@ export default function ProfilePage() {
   const previewCanvasRef = useRef(null);
 
   useEffect(() => {
-    if (profile) {
-      setNickname(profile.nickname || '');
-      setUsername(profile.username || '');
-      setBio(profile.bio || '');
-      setTheme(profile.theme || 'light');
+    if (targetProfile) {
+      setNickname(targetProfile.nickname || '');
+      setUsername(targetProfile.username || '');
+      setBio(targetProfile.bio || '');
+      setAffiliationDescription(targetProfile.affiliation_description || '');
+      setTheme(targetProfile.theme || 'light');
     }
-  }, [profile]);
+  }, [targetProfile]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!targetProfileId) return;
     let active = true;
-    const spacesKey = `my_spaces:${user.id}`;
-    const friendsKey = `friends_view:${user.id}`;
+    const spacesKey = `my_spaces:${targetProfileId}`;
+    const friendsKey = `friends_view:${targetProfileId}`;
     const cachedSpaces = getLocalCached(spacesKey);
     const cachedFriends = getLocalCached(friendsKey);
-    if (cachedSpaces) setSpaces(cachedSpaces);
-    if (cachedFriends?.friends) setFriends(cachedFriends.friends);
+    setSpaces(cachedSpaces || []);
+    setFriends(cachedFriends?.friends || []);
 
     Promise.all([
-      dedupeRequest(spacesKey, () => getMySpaces(user.id)).then((sp) => {
+      dedupeRequest(spacesKey, () => getMySpaces(targetProfileId)).then((sp) => {
         if (!active) return;
         setSpaces(sp);
         setLocalCached(spacesKey, sp);
       }),
-      dedupeRequest(friendsKey, () => getFriendsAndRequests(user.id)).then((res) => {
+      dedupeRequest(friendsKey, () => getFriendsAndRequests(targetProfileId)).then((res) => {
         if (!active) return;
         setFriends(res.friends || []);
         setLocalCached(friendsKey, res);
@@ -72,7 +86,7 @@ export default function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [targetProfileId]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -88,7 +102,7 @@ export default function ProfilePage() {
     setSavingProfile(true);
     try {
       const cleanUsername = username.trim().toLowerCase();
-      if (cleanUsername !== profile?.username) {
+      if (cleanUsername !== targetProfile?.username) {
         const { data: available } = await supabase.rpc('check_username_available', {
           p_username: cleanUsername,
         });
@@ -97,20 +111,35 @@ export default function ProfilePage() {
         }
       }
 
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          nickname: nickname.trim(),
-          username: cleanUsername,
-          bio: bio.trim(),
-          theme,
-        })
-        .eq('id', user.id);
+      const canEditAffiliationDesc = Boolean(
+        isHostUser(user) && targetProfile?.affiliated_by && targetProfile.affiliated_by !== 'none'
+      );
+
+      const { data: updatedRow, error } = await supabase.rpc('update_active_profile', {
+        p_profile_id: targetProfileId,
+        p_nickname: nickname.trim(),
+        p_username: cleanUsername,
+        p_bio: bio.trim(),
+        p_theme: theme,
+        p_avatar_url: targetProfile?.avatar_url || null,
+        p_update_avatar: false,
+        p_affiliation_description: canEditAffiliationDesc ? affiliationDescription.trim() : null,
+        p_update_affiliation_desc: canEditAffiliationDesc,
+      });
 
       if (error) throw error;
       applyTheme(theme);
-      await refreshProfile();
-      toast('Profile updated! Your nickname has updated across all Spaces.', 'success');
+      if (updatedRow) {
+        updateActiveProfileState(updatedRow);
+      } else {
+        await refreshActiveProfile();
+      }
+      toast(
+        isActingAsStudySpace
+          ? 'Official @studyspace profile updated!'
+          : 'Profile updated! Changes synced across StudySpace.',
+        'success'
+      );
     } catch (err) {
       toast(err.message || 'Failed to update profile.', 'error');
     } finally {
@@ -122,7 +151,11 @@ export default function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      toast('Please choose an image file.', 'error');
+      toast('Please choose a valid image file (PNG, JPG, WebP).', 'error');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast('Profile picture must be under 5 MB.', 'error');
       return;
     }
     const reader = new FileReader();
@@ -164,20 +197,32 @@ export default function ProfilePage() {
       );
       if (!blob) throw new Error('Could not process image.');
 
-      const path = `${user.id}/avatar-${Date.now()}.png`;
+      const path = `${targetProfileId}/avatar-${Date.now()}.png`;
       const { error: uploadErr } = await supabase.storage
         .from('public-media')
         .upload(path, blob, { contentType: 'image/png', upsert: true });
       if (uploadErr) throw uploadErr;
 
       const { data } = supabase.storage.from('public-media').getPublicUrl(path);
-      const { error: dbErr } = await supabase
-        .from('profiles')
-        .update({ avatar_url: data.publicUrl })
-        .eq('id', user.id);
+      const cleanUsername = (username || targetProfile?.username || '').trim().toLowerCase();
+      const { data: updatedRow, error: dbErr } = await supabase.rpc('update_active_profile', {
+        p_profile_id: targetProfileId,
+        p_nickname: (nickname || targetProfile?.nickname || 'User').trim(),
+        p_username: cleanUsername,
+        p_bio: (bio ?? targetProfile?.bio ?? '').trim(),
+        p_theme: theme || targetProfile?.theme || 'light',
+        p_avatar_url: data.publicUrl,
+        p_update_avatar: true,
+        p_affiliation_description: null,
+        p_update_affiliation_desc: false,
+      });
       if (dbErr) throw dbErr;
 
-      await refreshProfile();
+      if (updatedRow) {
+        updateActiveProfileState(updatedRow);
+      } else {
+        await refreshActiveProfile();
+      }
       setCropImageSrc(null);
       toast('Profile picture updated!', 'success');
     } catch (err) {
@@ -188,15 +233,27 @@ export default function ProfilePage() {
   };
 
   const handleRemoveAvatar = async () => {
-    if (!window.confirm('Remove your profile picture?')) return;
+    if (!window.confirm('Remove this profile picture?')) return;
     setUploadingAvatar(true);
     try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ avatar_url: null })
-        .eq('id', user.id);
+      const cleanUsername = (username || targetProfile?.username || '').trim().toLowerCase();
+      const { data: updatedRow, error } = await supabase.rpc('update_active_profile', {
+        p_profile_id: targetProfileId,
+        p_nickname: (nickname || targetProfile?.nickname || 'User').trim(),
+        p_username: cleanUsername,
+        p_bio: (bio ?? targetProfile?.bio ?? '').trim(),
+        p_theme: theme || targetProfile?.theme || 'light',
+        p_avatar_url: null,
+        p_update_avatar: true,
+        p_affiliation_description: null,
+        p_update_affiliation_desc: false,
+      });
       if (error) throw error;
-      await refreshProfile();
+      if (updatedRow) {
+        updateActiveProfileState(updatedRow);
+      } else {
+        await refreshActiveProfile();
+      }
       toast('Profile picture removed.', 'info');
     } catch (err) {
       toast(err.message || 'Could not remove profile picture.', 'error');
@@ -223,8 +280,8 @@ export default function ProfilePage() {
     }
   };
 
-  const createdSpaces = spaces.filter((s) => s.owner_id === user?.id);
-  const joinedSpaces = spaces.filter((s) => s.owner_id !== user?.id);
+  const createdSpaces = spaces.filter((s) => s.owner_id === targetProfileId);
+  const joinedSpaces = spaces.filter((s) => s.owner_id !== targetProfileId);
 
   return (
     <div style={{ maxWidth: 860 }}>
@@ -239,9 +296,13 @@ export default function ProfilePage() {
         }}
       >
         <div>
-          <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700 }}>Profile &amp; Settings</h1>
+          <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700 }}>
+            {isActingAsStudySpace ? 'StudySpace Official Profile' : 'Profile & Settings'}
+          </h1>
           <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13.5 }}>
-            Member since {formatDate(profile?.created_at)} • Email: {user?.email} (private)
+            {isActingAsStudySpace
+              ? `Operating Official Account (@${targetProfile?.username || 'studyspace'}) • Independent from @roopak`
+              : `Member since ${formatDate(targetProfile?.created_at)} • Email: ${user?.email} (private)`}
           </p>
         </div>
 
@@ -253,18 +314,18 @@ export default function ProfilePage() {
       {/* Avatar & Profile Form */}
       <div className="surface-card" style={{ padding: 24, marginBottom: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 22 }}>
-          <Avatar src={profile?.avatar_url} name={profile?.nickname || profile?.username} size={68} />
+          <Avatar src={targetProfile?.avatar_url} name={targetProfile?.nickname || targetProfile?.username} size={68} />
           <div>
             <div style={{ fontWeight: 600, fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>{profile?.nickname}</span>
+              <span>{targetProfile?.nickname}</span>
               <VerifiedBadge
-                profile={profile}
-                isOwner={profile?.is_platform_owner || isHostUser(user)}
+                profile={targetProfile}
+                isOwner={Boolean(targetProfile?.is_platform_owner || (!isActingAsStudySpace && isHostUser(user)))}
                 size={16}
               />
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
-              @{profile?.username}
+              @{targetProfile?.username}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
@@ -278,7 +339,7 @@ export default function ProfilePage() {
                   style={{ display: 'none' }}
                 />
               </label>
-              {profile?.avatar_url && (
+              {targetProfile?.avatar_url && (
                 <button
                   type="button"
                   className="btn btn-danger-outline btn-sm"
@@ -329,6 +390,22 @@ export default function ProfilePage() {
               onChange={(e) => setBio(e.target.value)}
             />
           </div>
+
+          {isHostUser(user) && targetProfile?.affiliated_by && targetProfile.affiliated_by !== 'none' && (
+            <div className="form-group">
+              <label className="form-label">Affiliation Description</label>
+              <textarea
+                className="form-textarea"
+                placeholder="Describe this account's official affiliation..."
+                value={affiliationDescription}
+                onChange={(e) => setAffiliationDescription(e.target.value)}
+                rows={2}
+              />
+              <span className="form-hint">
+                Shown when users hover or click this account&apos;s affiliation badge.
+              </span>
+            </div>
+          )}
 
           <div className="form-group">
             <label className="form-label">Appearance Theme</label>

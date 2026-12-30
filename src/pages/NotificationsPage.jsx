@@ -15,7 +15,8 @@ import {
 import { formatDate } from '../utils/formatters';
 
 export default function NotificationsPage() {
-  const { user } = useAuth();
+  const { user, activeProfileId, isActingAsStudySpace } = useAuth();
+  const actorId = activeProfileId || user?.id;
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -23,24 +24,27 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
 
   const loadNotifications = useCallback(async (silent = false) => {
-    if (!user) return;
-    const cacheKey = `notifications_view:${user.id}`;
+    if (!actorId) return;
+    const cacheKey = `notifications_view:${actorId}`;
     if (!silent) {
       const cached = getLocalCached(cacheKey);
       if (cached) {
         setNotifications(cached);
         setLoading(false);
       } else {
+        setNotifications([]);
         setLoading(true);
       }
     }
     try {
-      const data = await dedupeRequest(cacheKey, () => getNotifications(user.id));
+      const data = await dedupeRequest(cacheKey, () =>
+        getNotifications(actorId, isActingAsStudySpace)
+      );
       setNotifications(data);
       setLocalCached(cacheKey, data);
       // Automatically mark notifications as read once the user views the page
       if (data.some((n) => !n.is_read)) {
-        markAllNotificationsRead(user.id).catch(() => {});
+        markAllNotificationsRead(actorId, isActingAsStudySpace).catch(() => {});
       }
     } catch (err) {
       if (!silent && !getLocalCached(cacheKey)) {
@@ -49,7 +53,7 @@ export default function NotificationsPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [user, toast]);
+  }, [actorId, isActingAsStudySpace, toast]);
 
   useEffect(() => {
     loadNotifications(false);
@@ -60,15 +64,15 @@ export default function NotificationsPage() {
   }, [loadNotifications]);
 
   useRealtimeTables(
-    `notifications-page-${user?.id || 'anon'}`,
-    [{ table: 'notifications', event: '*', filter: user?.id ? `user_id=eq.${user.id}` : undefined }],
+    `notifications-page-${actorId || 'anon'}`,
+    [{ table: 'notifications', event: '*', filter: actorId ? `user_id=eq.${actorId}` : undefined }],
     silentRefreshNotifications,
-    Boolean(supabase && user?.id)
+    Boolean(supabase && actorId)
   );
 
   const handleOpen = async (n) => {
     if (!n.is_read) {
-      await markNotificationRead(n.id);
+      await markNotificationRead(n.id, isActingAsStudySpace);
       setNotifications((prev) =>
         prev.map((item) => (item.id === n.id ? { ...item, is_read: true } : item))
       );
@@ -80,7 +84,7 @@ export default function NotificationsPage() {
 
   const handleMarkAllRead = async () => {
     try {
-      await markAllNotificationsRead(user.id);
+      await markAllNotificationsRead(actorId, isActingAsStudySpace);
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       toast('All notifications marked as read.', 'success');
     } catch (err) {

@@ -20,7 +20,9 @@ import {
 } from '../services/socialService';
 
 export default function FriendsPage() {
-  const { user, profile } = useAuth();
+  const { user, activeProfile, activeProfileId } = useAuth();
+  const profile = activeProfile;
+  const actorId = activeProfileId || user?.id;
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -34,8 +36,8 @@ export default function FriendsPage() {
   const [profileModalUserId, setProfileModalUserId] = useState(null);
 
   const loadFriends = useCallback(async (silent = false) => {
-    if (!user) return;
-    const cacheKey = `friends_view:${user.id}`;
+    if (!actorId) return;
+    const cacheKey = `friends_view:${actorId}`;
     if (!silent) {
       const cached = getLocalCached(cacheKey);
       if (cached) {
@@ -44,11 +46,14 @@ export default function FriendsPage() {
         setOutgoing(cached.outgoing || []);
         setLoading(false);
       } else {
+        setFriends([]);
+        setIncoming([]);
+        setOutgoing([]);
         setLoading(true);
       }
     }
     try {
-      const data = await dedupeRequest(cacheKey, () => getFriendsAndRequests(user.id));
+      const data = await dedupeRequest(cacheKey, () => getFriendsAndRequests(actorId));
       setFriends(data.friends);
       setIncoming(data.incoming);
       setOutgoing(data.outgoing);
@@ -60,7 +65,7 @@ export default function FriendsPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [user, toast]);
+  }, [actorId, toast]);
 
   useEffect(() => {
     loadFriends(false);
@@ -71,16 +76,16 @@ export default function FriendsPage() {
   }, [loadFriends]);
 
   useRealtimeTables(
-    `friends-page-${user?.id || 'anon'}`,
+    `friends-page-${actorId || 'anon'}`,
     [
-      { table: 'friend_requests', event: '*', filter: user?.id ? `receiver_id=eq.${user.id}` : undefined },
-      { table: 'friend_requests', event: '*', filter: user?.id ? `sender_id=eq.${user.id}` : undefined },
-      { table: 'friendships', event: '*', filter: user?.id ? `user_one_id=eq.${user.id}` : undefined },
-      { table: 'friendships', event: '*', filter: user?.id ? `user_two_id=eq.${user.id}` : undefined },
+      { table: 'friend_requests', event: '*', filter: actorId ? `receiver_id=eq.${actorId}` : undefined },
+      { table: 'friend_requests', event: '*', filter: actorId ? `sender_id=eq.${actorId}` : undefined },
+      { table: 'friendships', event: '*', filter: actorId ? `user_one_id=eq.${actorId}` : undefined },
+      { table: 'friendships', event: '*', filter: actorId ? `user_two_id=eq.${actorId}` : undefined },
       { table: 'profiles', event: 'UPDATE' },
     ],
     silentRefreshFriends,
-    Boolean(supabase && user?.id)
+    Boolean(supabase && actorId)
   );
 
   // Live search recommendations as the user types

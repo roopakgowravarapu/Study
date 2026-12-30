@@ -12,6 +12,21 @@ function notifyListeners(updatedId) {
   }
 }
 
+export function syncBadgeAccount(row) {
+  if (!row?.id) return;
+  const summary = {
+    id: row.id,
+    username: row.username,
+    nickname: row.nickname,
+    avatar_url: row.avatar_url,
+  };
+  accountCache.set(row.id, summary);
+  if (row.username) {
+    accountCache.set(`user:${row.username.toLowerCase()}`, summary);
+  }
+  notifyListeners(row.id);
+}
+
 function ensureRealtimeSync() {
   if (realtimeInitialized || !supabase) return;
   realtimeInitialized = true;

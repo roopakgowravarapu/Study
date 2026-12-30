@@ -49,12 +49,16 @@ export async function createSpace({ ownerId, name, description, bannerUrl }) {
   return data;
 }
 
-export async function joinSpaceByCode(spaceCode) {
+export async function joinSpaceByCode(spaceCode, asStudySpace = false) {
+  if (asStudySpace) {
+    throw new Error('The official StudySpace account cannot join Spaces.');
+  }
   const cleanCode = spaceCode.trim().toUpperCase();
   if (!cleanCode) throw new Error('Please enter a Space ID.');
 
   const { data, error } = await supabase.rpc('request_join_space_by_code', {
     p_space_code: cleanCode,
+    p_as_studyspace: false,
   });
 
   if (error) throw new Error(error.message || 'Could not request to join Space.');

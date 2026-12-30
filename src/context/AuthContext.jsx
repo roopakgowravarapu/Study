@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../supabase/client';
 import { getLocalCached, setLocalCached, clearAllUserCaches } from '../utils/cache';
+import { syncBadgeAccount } from '../utils/badgeProfiles';
 import { isHostUser, getRegistrationsEnabled, hostGetStudySpaceAccount } from '../services/hostService';
 import {
   isClassroomTokenExpiringSoon,
@@ -48,6 +49,7 @@ export function AuthProvider({ children }) {
       if (!error && data) {
         setProfile(data);
         setLocalCached(`profile:${userId}`, data);
+        syncBadgeAccount(data);
         applyTheme(data.theme);
         return data;
       }
@@ -208,12 +210,45 @@ export function AuthProvider({ children }) {
     }
     let active = true;
     hostGetStudySpaceAccount().then((acc) => {
-      if (active && acc) setStudySpaceProfile(acc);
+      if (active && acc) {
+        setStudySpaceProfile(acc);
+        setLocalCached(`profile:${acc.id}`, acc);
+        syncBadgeAccount(acc);
+      }
     });
     return () => {
       active = false;
     };
   }, [user]);
+
+  // Keep personal profile & @studyspace profile synchronized in realtime
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    const watchedIds = [user.id, studySpaceProfile?.id].filter(Boolean);
+    const channel = supabase
+      .channel(`auth-profile-sync-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'profiles' },
+        (payload) => {
+          const row = payload.new;
+          if (!row?.id || !watchedIds.includes(row.id)) return;
+          setLocalCached(`profile:${row.id}`, row);
+          syncBadgeAccount(row);
+          if (row.id === user.id) {
+            setProfile(row);
+          }
+          if (studySpaceProfile?.id && row.id === studySpaceProfile.id) {
+            setStudySpaceProfile(row);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, studySpaceProfile?.id]);
 
   // Proactive 60-second background timer to refresh Google Classroom token 5m before expiry
   useEffect(() => {
@@ -312,6 +347,18 @@ export function AuthProvider({ children }) {
     return null;
   }, [user, fetchProfile]);
 
+  const refreshStudySpaceProfile = useCallback(async () => {
+    if (!isHostUser(user)) return null;
+    const acc = await hostGetStudySpaceAccount();
+    if (acc) {
+      setStudySpaceProfile(acc);
+      setLocalCached(`profile:${acc.id}`, acc);
+      syncBadgeAccount(acc);
+      applyTheme(acc.theme);
+    }
+    return acc;
+  }, [user, applyTheme]);
+
   const switchActiveAccount = useCallback(
     (mode) => {
       if (!isHostUser(user)) return;
@@ -326,6 +373,32 @@ export function AuthProvider({ children }) {
 
   const isActingAsStudySpace = Boolean(isHostUser(user) && activeAccountMode === 'studyspace');
   const activeProfile = isActingAsStudySpace && studySpaceProfile ? studySpaceProfile : profile;
+  const activeProfileId = activeProfile?.id || user?.id || null;
+
+  const refreshActiveProfile = useCallback(async () => {
+    if (isActingAsStudySpace) {
+      return refreshStudySpaceProfile();
+    }
+    return refreshProfile();
+  }, [isActingAsStudySpace, refreshStudySpaceProfile, refreshProfile]);
+
+  const updateActiveProfileState = useCallback(
+    (updatedRow) => {
+      if (!updatedRow?.id) return;
+      setLocalCached(`profile:${updatedRow.id}`, updatedRow);
+      syncBadgeAccount(updatedRow);
+      if (updatedRow.id === user?.id) {
+        setProfile(updatedRow);
+      }
+      if (studySpaceProfile?.id && updatedRow.id === studySpaceProfile.id) {
+        setStudySpaceProfile(updatedRow);
+      }
+      if (updatedRow.theme) {
+        applyTheme(updatedRow.theme);
+      }
+    },
+    [user?.id, studySpaceProfile?.id, applyTheme]
+  );
 
   const value = useMemo(
     () => ({
@@ -333,6 +406,7 @@ export function AuthProvider({ children }) {
       user,
       profile,
       activeProfile,
+      activeProfileId,
       studySpaceProfile,
       isActingAsStudySpace,
       switchActiveAccount,
@@ -346,6 +420,9 @@ export function AuthProvider({ children }) {
       onlineUserIds,
       onlineCount: onlineUserIds.length,
       refreshProfile,
+      refreshStudySpaceProfile,
+      refreshActiveProfile,
+      updateActiveProfileState,
       applyTheme,
     }),
     [
@@ -353,6 +430,7 @@ export function AuthProvider({ children }) {
       user,
       profile,
       activeProfile,
+      activeProfileId,
       studySpaceProfile,
       isActingAsStudySpace,
       switchActiveAccount,
@@ -365,6 +443,9 @@ export function AuthProvider({ children }) {
       isPasswordRecovery,
       onlineUserIds,
       refreshProfile,
+      refreshStudySpaceProfile,
+      refreshActiveProfile,
+      updateActiveProfileState,
       applyTheme,
     ]
   );

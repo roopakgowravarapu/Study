@@ -41,7 +41,9 @@ import {
 
 export default function FriendChatPage() {
   const { friendId } = useParams();
-  const { user, profile, isActingAsStudySpace } = useAuth();
+  const { user, activeProfile, activeProfileId, isActingAsStudySpace } = useAuth();
+  const profile = activeProfile;
+  const actorId = activeProfileId || user?.id;
   const { toast } = useToast();
   const { startCall } = useCall();
   const navigate = useNavigate();
@@ -101,8 +103,8 @@ export default function FriendChatPage() {
   }, []);
 
   const loadContacts = useCallback(async () => {
-    if (!user) return;
-    const cacheKey = `dm_contacts:${user.id}`;
+    if (!actorId) return;
+    const cacheKey = `dm_contacts:${actorId}`;
     const cached = getLocalCached(cacheKey);
     if (cached) {
       setFriends(cached.friends || []);
@@ -110,13 +112,15 @@ export default function FriendChatPage() {
       setOutgoingIds(new Set(cached.outgoingIds || []));
       setLoadingList(false);
     } else {
+      setFriends([]);
+      setDmPartners([]);
       setLoadingList(true);
     }
     try {
       const [data, dms] = await dedupeRequest(cacheKey, () =>
         Promise.all([
-          getFriendsAndRequests(user.id),
-          getDmConversations().catch(() => []),
+          getFriendsAndRequests(actorId),
+          getDmConversations(isActingAsStudySpace).catch(() => []),
         ])
       );
       setFriends(data.friends);
@@ -152,23 +156,27 @@ export default function FriendChatPage() {
     } finally {
       setLoadingList(false);
     }
-  }, [user, friendId, toast]);
+  }, [actorId, isActingAsStudySpace, friendId, toast]);
 
   useEffect(() => {
+    setSelectedUser(null);
     loadContacts();
   }, [loadContacts]);
 
   const loadMessages = useCallback(
     async (targetUser, { background = false } = {}) => {
-      if (!user || !targetUser) return;
+      if (!actorId || !targetUser) return;
       const chatId = targetUser.id;
       const reqId = ++loadReqIdRef.current;
-      const cacheKey = `dm_msgs:${user.id}:${chatId}`;
+      const cacheKey = `dm_msgs:${actorId}:${chatId}`;
 
       try {
         const [{ messages: freshMsgs, hasMore: more }, blk] = await Promise.all([
-          getDirectMessagesPage(user.id, chatId, { limit: 40 }),
-          getChatBlockStatus(user.id, chatId).catch(() => ({
+          getDirectMessagesPage(actorId, chatId, {
+            limit: 40,
+            asStudySpace: isActingAsStudySpace,
+          }),
+          getChatBlockStatus(actorId, chatId).catch(() => ({
             closedByMe: false,
             closedByOther: false,
           })),
@@ -188,7 +196,7 @@ export default function FriendChatPage() {
         }
         setMessages(freshMsgs);
 
-        await markDirectMessagesRead(user.id, chatId);
+        await markDirectMessagesRead(actorId, chatId, isActingAsStudySpace);
         setDmPartners((prev) =>
           prev.map((p) => (p.id === chatId ? { ...p, unread_count: 0 } : p))
         );
@@ -202,7 +210,7 @@ export default function FriendChatPage() {
         }
       }
     },
-    [user, toast]
+    [actorId, isActingAsStudySpace, toast]
   );
 
   // Switch conversation immediately with per-conversation cache & race-condition guard
@@ -216,14 +224,14 @@ export default function FriendChatPage() {
     setShowScrollBtn(false);
     isNearBottomRef.current = true;
 
-    if (!selectedUser || !user) {
+    if (!selectedUser || !actorId) {
       setMessages([]);
       setHasMore(false);
       setLoadingChat(false);
       return;
     }
 
-    const cacheKey = `dm_msgs:${user.id}:${chatId}`;
+    const cacheKey = `dm_msgs:${actorId}:${chatId}`;
     const cached = getLocalCached(cacheKey);
     if (cached?.messages) {
       pendingScrollModeRef.current = 'initial';
@@ -238,7 +246,7 @@ export default function FriendChatPage() {
       pendingScrollModeRef.current = 'initial';
       loadMessages(selectedUser, { background: false });
     }
-  }, [selectedUser, user, loadMessages]);
+  }, [selectedUser, actorId, loadMessages]);
 
   // Coordinated pre-paint scroll positioning
   useLayoutEffect(() => {
@@ -291,7 +299,7 @@ export default function FriendChatPage() {
   }, [selectedUser?.id]);
 
   const loadOlderMessages = useCallback(async () => {
-    if (!user || !selectedUser || !hasMore || loadingOlderRef.current || messages.length === 0) {
+    if (!actorId || !selectedUser || !hasMore || loadingOlderRef.current || messages.length === 0) {
       return;
     }
     const el = messagesBoxRef.current;
@@ -305,9 +313,10 @@ export default function FriendChatPage() {
     const prevScrollTop = el.scrollTop;
 
     try {
-      const { messages: older, hasMore: more } = await getDirectMessagesPage(user.id, chatId, {
+      const { messages: older, hasMore: more } = await getDirectMessagesPage(actorId, chatId, {
         limit: 40,
         beforeCreatedAt: oldest.created_at,
+        asStudySpace: isActingAsStudySpace,
       });
       if (activeChatIdRef.current !== chatId) return;
 
@@ -348,8 +357,8 @@ export default function FriendChatPage() {
   // Typing indicator broadcast channel for active DM
   useEffect(() => {
     setOtherTyping(false);
-    if (!supabase || !user || !selectedUser) return;
-    const roomId = [user.id, selectedUser.id].sort().join('-');
+    if (!supabase || !actorId || !selectedUser) return;
+    const roomId = [actorId, selectedUser.id].sort().join('-');
     const ch = supabase
       .channel(`typing-dm-${roomId}`)
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
@@ -368,41 +377,41 @@ export default function FriendChatPage() {
       typingChannelRef.current = null;
       supabase.removeChannel(ch);
     };
-  }, [user, selectedUser]);
+  }, [actorId, selectedUser]);
 
   const notifyTyping = useCallback(
     (isTyping) => {
       const ch = typingChannelRef.current;
-      if (!ch || !user) return;
+      if (!ch || !actorId) return;
       const now = Date.now();
       if (isTyping && now - lastTypingSentRef.current < 1200) return;
       lastTypingSentRef.current = isTyping ? now : 0;
       ch.send({
         type: 'broadcast',
         event: 'typing',
-        payload: { user_id: user.id, typing: isTyping },
+        payload: { user_id: actorId, typing: isTyping },
       }).catch(() => {});
     },
-    [user]
+    [actorId]
   );
 
   // Listen for incoming DMs from anyone so new message requests appear in sidebar immediately
   useEffect(() => {
-    if (!supabase || !user) return;
+    if (!supabase || !actorId) return;
     const channel = supabase
-      .channel(`dm-page-${user.id}`)
+      .channel(`dm-page-${actorId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'direct_messages' },
         (payload) => {
           const row = payload.new || payload.old;
           if (!row) return;
-          if (row.sender_id !== user.id && row.receiver_id !== user.id) return;
+          if (row.sender_id !== actorId && row.receiver_id !== actorId) return;
 
           if (
             selectedUser &&
-            ((row.sender_id === user.id && row.receiver_id === selectedUser.id) ||
-              (row.sender_id === selectedUser.id && row.receiver_id === user.id))
+            ((row.sender_id === actorId && row.receiver_id === selectedUser.id) ||
+              (row.sender_id === selectedUser.id && row.receiver_id === actorId))
           ) {
             if (payload.eventType === 'UPDATE' && payload.new) {
               setMessages((prev) =>
@@ -427,14 +436,14 @@ export default function FriendChatPage() {
                     )
                 );
                 const next = [...withoutOpt, incoming];
-                setLocalCached(`dm_msgs:${user.id}:${selectedUser.id}`, {
+                setLocalCached(`dm_msgs:${actorId}:${selectedUser.id}`, {
                   messages: next.slice(-40),
                   hasMore,
                 });
                 return next;
               });
               if (incoming.sender_id === selectedUser.id) {
-                markDirectMessagesRead(user.id, selectedUser.id).catch(() => {});
+                markDirectMessagesRead(actorId, selectedUser.id, isActingAsStudySpace).catch(() => {});
               }
               bumpConversationToTop(selectedUser, incoming.created_at || new Date().toISOString());
             }
@@ -481,7 +490,7 @@ export default function FriendChatPage() {
   }, [dmPartners, friends, selectedUser]);
 
   const isFriend = Boolean(selectedUser && friends.some((f) => f.id === selectedUser.id));
-  const mySentCount = messages.filter((m) => m.sender_id === user?.id).length;
+  const mySentCount = messages.filter((m) => m.sender_id === actorId).length;
   const isBlocked = blockStatus.closedByMe || blockStatus.closedByOther;
   const blockedByPreFriendLimit = Boolean(selectedUser && !isFriend && mySentCount >= 1);
 
@@ -494,7 +503,7 @@ export default function FriendChatPage() {
     const optId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const optimisticMsg = {
       id: optId,
-      sender_id: user.id,
+      sender_id: actorId,
       receiver_id: targetChat.id,
       content: trimmed,
       created_at: new Date().toISOString(),
@@ -515,7 +524,7 @@ export default function FriendChatPage() {
         const next = alreadyHasReal
           ? prev.filter((m) => m.id !== optId)
           : prev.map((m) => (m.id === optId ? msg : m));
-        setLocalCached(`dm_msgs:${user.id}:${targetChat.id}`, {
+        setLocalCached(`dm_msgs:${actorId}:${targetChat.id}`, {
           messages: next.slice(-40),
           hasMore,
         });
@@ -788,7 +797,7 @@ export default function FriendChatPage() {
                     </div>
                   ) : (
                     messages.map((msg) => {
-                      const isMine = msg.sender_id === user?.id;
+                      const isMine = msg.sender_id === actorId;
                       return (
                         <div key={msg.id} className={`chat-row ${isMine ? 'mine' : 'theirs'}`}>
                           {!isMine && (

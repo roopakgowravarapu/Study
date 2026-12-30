@@ -36,7 +36,9 @@ import { isHostUser } from '../services/hostService';
 import { ExamCountdownStrip } from '../components/ExamCountdown';
 
 export default function DashboardPage() {
-  const { user, profile } = useAuth();
+  const { user, activeProfile, activeProfileId, isActingAsStudySpace } = useAuth();
+  const profile = activeProfile;
+  const targetUserId = activeProfileId || user?.id;
   const { toast } = useToast();
   const navigate = useNavigate();
   const { refreshKey, openModal } = useOutletContext();
@@ -53,11 +55,11 @@ export default function DashboardPage() {
   const [sharingSubject, setSharingSubject] = useState(null);
 
   const loadWorkspace = useCallback(async (silent = false) => {
-    if (!user) return;
+    if (!targetUserId) return;
     if (!silent) {
-      const cachedSubjs = getLocalCached(`my_subjects:${user.id}`);
-      const cachedSps = getLocalCached(`my_spaces:${user.id}`);
-      const cachedCdns = getLocalCached(`my_countdowns:${user.id}`);
+      const cachedSubjs = getLocalCached(`my_subjects:${targetUserId}`);
+      const cachedSps = getLocalCached(`my_spaces:${targetUserId}`);
+      const cachedCdns = getLocalCached(`my_countdowns:${targetUserId}`);
       if (cachedSubjs && cachedSps) {
         setSubjects(cachedSubjs);
         setSpaces(cachedSps);
@@ -69,20 +71,20 @@ export default function DashboardPage() {
     }
     try {
       const [mySubjects, mySpaces, unreadMap, cdns] = await dedupeRequest(
-        `dashboard_ws:${user.id}`,
+        `dashboard_ws:${targetUserId}`,
         () =>
           Promise.all([
-            getMySubjects(user.id),
-            getMySpaces(user.id),
+            getMySubjects(targetUserId),
+            getMySpaces(targetUserId),
             getMySpaceUnreadCounts().catch(() => ({})),
             getDashboardExamCountdowns().catch(() => []),
           ])
       );
       setSubjects(mySubjects);
       setSpaces(mySpaces);
-      setLocalCached(`my_subjects:${user.id}`, mySubjects);
-      setLocalCached(`my_spaces:${user.id}`, mySpaces);
-      setLocalCached(`my_countdowns:${user.id}`, cdns);
+      setLocalCached(`my_subjects:${targetUserId}`, mySubjects);
+      setLocalCached(`my_spaces:${targetUserId}`, mySpaces);
+      setLocalCached(`my_countdowns:${targetUserId}`, cdns);
       setSpaceUnreadMap(unreadMap);
       setExamCountdowns(cdns);
     } catch (err) {
@@ -90,7 +92,7 @@ export default function DashboardPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [user, toast]);
+  }, [targetUserId, toast]);
 
   useEffect(() => {
     loadWorkspace(false);
@@ -101,11 +103,11 @@ export default function DashboardPage() {
   }, [loadWorkspace]);
 
   useRealtimeTables(
-    `dashboard-live-${user?.id || 'anon'}`,
+    `dashboard-live-${targetUserId || 'anon'}`,
     [
-      { table: 'space_members', event: '*', filter: user?.id ? `user_id=eq.${user.id}` : undefined },
+      { table: 'space_members', event: '*', filter: targetUserId ? `user_id=eq.${targetUserId}` : undefined },
       { table: 'spaces', event: '*' },
-      { table: 'subjects', event: '*', filter: user?.id ? `owner_id=eq.${user.id}` : undefined },
+      { table: 'subjects', event: '*', filter: targetUserId ? `owner_id=eq.${targetUserId}` : undefined },
       { table: 'space_messages', event: 'INSERT' },
       { table: 'space_exam_countdowns', event: '*' },
       {
@@ -216,7 +218,7 @@ export default function DashboardPage() {
             <strong>{profile?.nickname || profile?.username || 'Student'}</strong>
             <VerifiedBadge
               profile={profile}
-              isOwner={profile?.is_platform_owner || isHostUser(user)}
+              isOwner={Boolean(profile?.is_platform_owner || (!isActingAsStudySpace && isHostUser(user)))}
               size={15}
             />
           </p>
@@ -311,13 +313,15 @@ export default function DashboardPage() {
             >
               <Compass size={16} /> Create Space
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => openModal('join')}
-            >
-              <LogIn size={16} /> Join Space
-            </button>
+            {!isActingAsStudySpace && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => openModal('join')}
+              >
+                <LogIn size={16} /> Join Space
+              </button>
+            )}
           </div>
         </div>
       ) : (

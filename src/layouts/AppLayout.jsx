@@ -19,6 +19,7 @@ import {
   MessageSquare,
   ChevronDown,
   Check,
+  LogOut,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase/client';
@@ -35,9 +36,11 @@ export default function AppLayout() {
     user,
     profile,
     activeProfile,
+    activeProfileId,
     studySpaceProfile,
     isActingAsStudySpace,
     switchActiveAccount,
+    signOut,
     onlineCount,
   } = useAuth();
   const navigate = useNavigate();
@@ -47,12 +50,12 @@ export default function AppLayout() {
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null); // 'subject' | 'space' | 'join' | null
   const [joinInitialCode, setJoinInitialCode] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const createMenuRef = useRef(null);
-  const switchMenuRef = useRef(null);
+  const profileMenuRef = useRef(null);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -94,8 +97,8 @@ export default function AppLayout() {
       if (createMenuRef.current && !createMenuRef.current.contains(e.target)) {
         setCreateMenuOpen(false);
       }
-      if (switchMenuRef.current && !switchMenuRef.current.contains(e.target)) {
-        setSwitchMenuOpen(false);
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -103,13 +106,24 @@ export default function AppLayout() {
   }, []);
 
   useEffect(() => {
-    if (!user || !supabase) return;
+    const targetId = activeProfileId || user?.id;
+    if (!targetId || !supabase) return;
 
     const loadUnread = async () => {
+      if (isActingAsStudySpace) {
+        const { data, error } = await supabase.rpc('get_account_notifications', {
+          p_as_studyspace: true,
+          p_limit: 60,
+        });
+        if (!error && Array.isArray(data)) {
+          setUnreadCount(data.filter((n) => !n.is_read).length);
+          return;
+        }
+      }
       const { count } = await supabase
         .from('notifications')
         .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
+        .eq('user_id', targetId)
         .eq('is_read', false);
       setUnreadCount(count || 0);
     };
@@ -117,10 +131,10 @@ export default function AppLayout() {
     loadUnread();
 
     const channel = supabase
-      .channel(`notifications:${user.id}`)
+      .channel(`notifications:${targetId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${targetId}` },
         () => loadUnread()
       )
       .subscribe();
@@ -128,7 +142,7 @@ export default function AppLayout() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user]);
+  }, [activeProfileId, user?.id, isActingAsStudySpace]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -246,28 +260,32 @@ export default function AppLayout() {
                 >
                   <Compass size={15} /> Create Space
                 </button>
-                <button
-                  type="button"
-                  className="dropdown-item"
-                  onClick={() => {
-                    setCreateMenuOpen(false);
-                    setActiveModal('join');
-                  }}
-                >
-                  <LogIn size={15} /> Join Space
-                </button>
+                {!isActingAsStudySpace && (
+                  <button
+                    type="button"
+                    className="dropdown-item"
+                    onClick={() => {
+                      setCreateMenuOpen(false);
+                      setActiveModal('join');
+                    }}
+                  >
+                    <LogIn size={15} /> Join Space
+                  </button>
+                )}
               </div>
             )}
           </div>
 
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setActiveModal('join')}
-          >
-            <LogIn size={15} />
-            <span className="hide-xs">Join Space</span>
-          </button>
+          {!isActingAsStudySpace && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setActiveModal('join')}
+            >
+              <LogIn size={15} />
+              <span className="hide-xs">Join Space</span>
+            </button>
+          )}
 
           <Link
             to="/notifications"
@@ -283,96 +301,183 @@ export default function AppLayout() {
             )}
           </Link>
 
-          {isHostUser(user) && (
-            <div className="dropdown-container" ref={switchMenuRef}>
-              <button
-                type="button"
-                className={`btn btn-sm ${isActingAsStudySpace ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSwitchMenuOpen((o) => !o)}
-                title="Switch between Roopak and StudySpace official account"
-              >
-                {isActingAsStudySpace ? (
-                  <StudySpaceLogoIcon size={16} />
-                ) : (
-                  <Avatar src={profile?.avatar_url} name={profile?.nickname || 'Roopak'} size={18} />
-                )}
-                <span className="hide-xs">{isActingAsStudySpace ? 'StudySpace' : profile?.nickname || 'Roopak'}</span>
-                <ChevronDown size={13} />
-              </button>
+          <div className="dropdown-container" ref={profileMenuRef}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{
+                padding: '3px 8px 3px 4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                borderRadius: 'var(--radius-sm)',
+                border: isActingAsStudySpace
+                  ? '1px solid var(--accent)'
+                  : '1px solid var(--border-color)',
+                background: 'var(--bg-surface)',
+              }}
+              onClick={() => setProfileMenuOpen((o) => !o)}
+              aria-label="Profile menu"
+              aria-expanded={profileMenuOpen}
+            >
+              {isActingAsStudySpace && !studySpaceProfile?.avatar_url ? (
+                <StudySpaceLogoIcon size={28} />
+              ) : (
+                <Avatar
+                  src={activeProfile?.avatar_url}
+                  name={activeProfile?.nickname || activeProfile?.username}
+                  size={28}
+                />
+              )}
+              <ChevronDown size={13} />
+            </button>
 
-              {switchMenuOpen && (
-                <div className="dropdown-menu" style={{ minWidth: 230, right: 0 }}>
-                  <div
-                    style={{
-                      padding: '6px 10px',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: 'var(--text-muted)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.04em',
-                    }}
-                  >
-                    Switch Account
-                  </div>
-                  <button
-                    type="button"
-                    className="dropdown-item"
-                    style={{ justifyContent: 'space-between' }}
-                    onClick={() => {
-                      switchActiveAccount('personal');
-                      setSwitchMenuOpen(false);
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <Avatar src={profile?.avatar_url} name={profile?.nickname || 'Roopak'} size={22} />
-                      <span>{profile?.nickname || 'Roopak'}</span>
-                      <VerifiedBadge profile={profile} size={13} interactive={false} />
-                    </span>
-                    {!isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
-                  </button>
-                  <button
-                    type="button"
-                    className="dropdown-item"
-                    style={{ justifyContent: 'space-between' }}
-                    onClick={() => {
-                      switchActiveAccount('studyspace');
-                      setSwitchMenuOpen(false);
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <StudySpaceLogoIcon size={22} />
-                      <span>StudySpace</span>
+            {profileMenuOpen && (
+              <div className="dropdown-menu" style={{ minWidth: 256, right: 0, padding: '6px' }}>
+                <div
+                  style={{
+                    padding: '8px 10px 10px',
+                    borderBottom: '1px solid var(--border-color)',
+                    marginBottom: 6,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  {isActingAsStudySpace && !studySpaceProfile?.avatar_url ? (
+                    <StudySpaceLogoIcon size={34} />
+                  ) : (
+                    <Avatar
+                      src={activeProfile?.avatar_url}
+                      name={activeProfile?.nickname || activeProfile?.username}
+                      size={34}
+                    />
+                  )}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontWeight: 600,
+                        fontSize: 13.5,
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {activeProfile?.nickname || activeProfile?.username || 'Account'}
+                      </span>
                       <VerifiedBadge
-                        profile={studySpaceProfile}
-                        username="studyspace"
-                        verificationType="gold"
-                        size={13}
+                        profile={activeProfile}
+                        isOwner={Boolean(activeProfile?.is_platform_owner)}
+                        size={14}
                         interactive={false}
                       />
-                    </span>
-                    {isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
-                  </button>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      @{activeProfile?.username || 'user'}
+                    </div>
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          <Link
-            to="/profile"
-            title={activeProfile?.nickname || 'Profile'}
-            onMouseEnter={() => prefetchRoute('/profile')}
-            onFocus={() => prefetchRoute('/profile')}
-          >
-            {isActingAsStudySpace ? (
-              <StudySpaceLogoIcon size={34} />
-            ) : (
-              <Avatar
-                src={activeProfile?.avatar_url}
-                name={activeProfile?.nickname || activeProfile?.username}
-                size={34}
-              />
+                {isHostUser(user) && (
+                  <div
+                    style={{
+                      paddingBottom: 6,
+                      marginBottom: 6,
+                      borderBottom: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      Switch Account
+                    </div>
+                    <button
+                      type="button"
+                      className="dropdown-item"
+                      style={{ justifyContent: 'space-between', padding: '7px 10px' }}
+                      onClick={() => {
+                        switchActiveAccount('personal');
+                        setProfileMenuOpen(false);
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                        <Avatar src={profile?.avatar_url} name={profile?.nickname || 'Roopak'} size={24} />
+                        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.2 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600 }}>
+                            {profile?.nickname || 'Roopak'}
+                            <VerifiedBadge profile={profile} isOwner size={13} interactive={false} />
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Personal account</span>
+                        </span>
+                      </span>
+                      {!isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="dropdown-item"
+                      style={{ justifyContent: 'space-between', padding: '7px 10px' }}
+                      onClick={() => {
+                        switchActiveAccount('studyspace');
+                        setProfileMenuOpen(false);
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                        {studySpaceProfile?.avatar_url ? (
+                          <Avatar src={studySpaceProfile.avatar_url} name="StudySpace" size={24} />
+                        ) : (
+                          <StudySpaceLogoIcon size={24} />
+                        )}
+                        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.2 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600 }}>
+                            {studySpaceProfile?.nickname || 'StudySpace'}
+                            <VerifiedBadge
+                              profile={studySpaceProfile}
+                              username="studyspace"
+                              verificationType="gold"
+                              size={13}
+                              interactive={false}
+                            />
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Official account</span>
+                        </span>
+                      </span>
+                      {isActingAsStudySpace && <Check size={14} color="var(--accent)" />}
+                    </button>
+                  </div>
+                )}
+
+                <Link
+                  to="/profile"
+                  className="dropdown-item"
+                  onClick={() => setProfileMenuOpen(false)}
+                  onMouseEnter={() => prefetchRoute('/profile')}
+                >
+                  <Settings size={15} /> Profile &amp; Settings
+                </Link>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  style={{ color: 'var(--danger)' }}
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    signOut();
+                  }}
+                >
+                  <LogOut size={15} /> Sign Out
+                </button>
+              </div>
             )}
-          </Link>
+          </div>
         </div>
       </header>
 

@@ -12,7 +12,7 @@ import BookLoader from '../components/BookLoader';
 export default function JoinSpaceInvitePage() {
   const { spaceCode } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isActingAsStudySpace } = useAuth();
   const { toast } = useToast();
 
   const [preview, setPreview] = useState(null);
@@ -96,9 +96,13 @@ export default function JoinSpaceInvitePage() {
   );
 
   const handleJoin = async () => {
+    if (isActingAsStudySpace) {
+      toast('The official StudySpace account cannot join user Spaces.', 'error');
+      return;
+    }
     setJoining(true);
     try {
-      const result = await joinSpaceByCode(spaceCode);
+      const result = await joinSpaceByCode(spaceCode, isActingAsStudySpace);
       const space = result?.space || result;
       if (result?.status === 'pending') {
         setRequestSent(true);
@@ -191,7 +195,15 @@ export default function JoinSpaceInvitePage() {
             </span>
           </div>
 
-          {preview.is_blocked ? (
+          {isActingAsStudySpace ? (
+            <div className="alert alert-info">
+              <ShieldAlert size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>
+                The official <strong>@studyspace</strong> account cannot join user Spaces. Switch to
+                your personal account to accept this invitation.
+              </span>
+            </div>
+          ) : preview.is_blocked ? (
             <div className="alert alert-error">
               <ShieldAlert size={17} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>You have been blocked from joining this Space.</span>

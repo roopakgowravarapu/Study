@@ -110,7 +110,15 @@ export async function removeFriend(friendId) {
 // NOTIFICATIONS
 // ============================================================================
 
-export async function getNotifications(userId) {
+export async function getNotifications(userId, asStudySpace = false) {
+  if (asStudySpace) {
+    const { data, error } = await supabase.rpc('get_account_notifications', {
+      p_as_studyspace: true,
+      p_limit: 50,
+    });
+    if (error) throw error;
+    return Array.isArray(data) ? data : [];
+  }
   const { data, error } = await supabase
     .from('notifications')
     .select(
@@ -127,7 +135,15 @@ export async function getNotifications(userId) {
   return data || [];
 }
 
-export async function markNotificationRead(notificationId) {
+export async function markNotificationRead(notificationId, asStudySpace = false) {
+  if (asStudySpace) {
+    const { error } = await supabase.rpc('mark_account_notifications_read', {
+      p_as_studyspace: true,
+      p_notification_id: notificationId,
+    });
+    if (error) throw error;
+    return;
+  }
   const { error } = await supabase
     .from('notifications')
     .update({ is_read: true })
@@ -135,7 +151,15 @@ export async function markNotificationRead(notificationId) {
   if (error) throw error;
 }
 
-export async function markAllNotificationsRead(userId) {
+export async function markAllNotificationsRead(userId, asStudySpace = false) {
+  if (asStudySpace) {
+    const { error } = await supabase.rpc('mark_account_notifications_read', {
+      p_as_studyspace: true,
+      p_notification_id: null,
+    });
+    if (error) throw error;
+    return;
+  }
   const { error } = await supabase
     .from('notifications')
     .update({ is_read: true })
@@ -197,8 +221,23 @@ export async function globalSearch(query, userId) {
 export async function getDirectMessagesPage(
   currentUserId,
   otherUserId,
-  { limit = 40, beforeCreatedAt = null } = {}
+  { limit = 40, beforeCreatedAt = null, asStudySpace = false } = {}
 ) {
+  if (asStudySpace) {
+    const { data, error } = await supabase.rpc('get_direct_messages_for_account', {
+      p_partner_id: otherUserId,
+      p_before: beforeCreatedAt,
+      p_limit: limit,
+      p_as_studyspace: true,
+    });
+    if (error) throw error;
+    const rows = data || [];
+    return {
+      messages: rows.slice().reverse(),
+      hasMore: rows.length === limit,
+    };
+  }
+
   let query = supabase
     .from('direct_messages')
     .select('*')
@@ -221,8 +260,11 @@ export async function getDirectMessagesPage(
   };
 }
 
-export async function getDirectMessages(currentUserId, otherUserId) {
-  const { messages } = await getDirectMessagesPage(currentUserId, otherUserId, { limit: 40 });
+export async function getDirectMessages(currentUserId, otherUserId, asStudySpace = false) {
+  const { messages } = await getDirectMessagesPage(currentUserId, otherUserId, {
+    limit: 40,
+    asStudySpace,
+  });
   return messages;
 }
 
@@ -239,7 +281,14 @@ export async function sendDirectMessage(receiverId, content, asStudySpace = fals
   return data;
 }
 
-export async function markDirectMessagesRead(currentUserId, otherUserId) {
+export async function markDirectMessagesRead(currentUserId, otherUserId, asStudySpace = false) {
+  if (asStudySpace) {
+    await supabase.rpc('mark_direct_messages_read_for_account', {
+      p_partner_id: otherUserId,
+      p_as_studyspace: true,
+    });
+    return;
+  }
   await supabase
     .from('direct_messages')
     .update({ is_read: true })
@@ -261,8 +310,10 @@ export async function getUserPublicProfile(targetUserId) {
   return data;
 }
 
-export async function getDmConversations() {
-  const { data, error } = await supabase.rpc('get_dm_conversations');
+export async function getDmConversations(asStudySpace = false) {
+  const { data, error } = await supabase.rpc('get_dm_conversations', {
+    p_as_studyspace: Boolean(asStudySpace),
+  });
   if (error) throw error;
   return data || [];
 }
