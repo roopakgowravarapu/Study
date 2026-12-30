@@ -414,5 +414,24 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.mark_account_notifications_read(boolean, uuid) TO authenticated;
 
+-- 4. Allow Platform Host to manage @studyspace media in public-media storage
+DROP POLICY IF EXISTS "Public media: host can manage studyspace folder" ON storage.objects;
+CREATE POLICY "Public media: host can manage studyspace folder"
+  ON storage.objects FOR ALL TO authenticated
+  USING (
+    bucket_id = 'public-media'
+    AND public.is_host()
+    AND (storage.foldername(name))[1] = (
+      SELECT id::text FROM public.profiles WHERE lower(username) = 'studyspace' LIMIT 1
+    )
+  )
+  WITH CHECK (
+    bucket_id = 'public-media'
+    AND public.is_host()
+    AND (storage.foldername(name))[1] = (
+      SELECT id::text FROM public.profiles WHERE lower(username) = 'studyspace' LIMIT 1
+    )
+  );
+
 -- Refresh PostgREST schema cache immediately
 NOTIFY pgrst, 'reload schema';

@@ -255,7 +255,8 @@ export default function ProfilePage() {
       );
       if (!blob) throw new Error('Could not process image.');
 
-      const path = `${targetProfileId}/avatar-${Date.now()}.png`;
+      const filePrefix = isActingAsStudySpace ? 'studyspace-avatar' : 'avatar';
+      const path = `${user.id}/${filePrefix}-${Date.now()}.png`;
       const { error: uploadErr } = await supabase.storage
         .from('public-media')
         .upload(path, blob, { contentType: 'image/png', upsert: true });
